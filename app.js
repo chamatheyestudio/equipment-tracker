@@ -49,7 +49,7 @@
     return p ? p.name : String(email || '').split('@')[0];
   }
   function isMe(email) { return S.me && String(email).toLowerCase() === S.me.email; }
-  function whoShort(email) { return isMe(email) ? 'you' : first(nameOf(email)); }
+  function whoShort(email) { return first(nameOf(email)); }
   function fmtDate(iso) {
     if (!iso) return '';
     var d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso);
@@ -287,6 +287,15 @@
         m.sessions = m.sessions.filter(function (x) { return x.id !== s.id; });
         break;
       case 'snooze': if (s) s.overdue = false; break;
+      case 'saveKit': {
+        m.kits = m.kits || [];
+        var kk = m.kits.filter(function (x) { return x.id === b.id; })[0];
+        if (!kk) { kk = { id: b.id }; m.kits.push(kk); }
+        kk.name = b.name; kk.items = (b.items || []).slice(); kk.updatedBy = op.by; kk.updatedAt = op.at;
+        m.kits.sort(function (a, c) { return a.name.localeCompare(c.name); });
+        break;
+      }
+      case 'deleteKit': m.kits = (m.kits || []).filter(function (x) { return x.id !== b.id; }); break;
     }
   }
 
@@ -416,10 +425,77 @@
     if (other) main.push(other + ' other');
     return main.join(' · ');
   }
+  function kitOf(id) { return ((S.model && S.model.kits) || []).filter(function (k) { return k.id === id; })[0]; }
+  function basedList(v) { return String(v || '').split(',').map(function (x) { return x.trim(); }).filter(String); }
   function kitCodes(s) {
     if (!s || !s.basedOn) return [];
-    var k = sess(S.model, s.basedOn);
-    return k ? Object.keys(k.packed || {}) : [];
+    var out = [];
+    basedList(s.basedOn).forEach(function (b) {
+      var codes = [];
+      if (b.indexOf('kit:') === 0) { var kt = kitOf(b.slice(4)); codes = kt ? kt.items : []; }
+      else { var k = sess(S.model, b); codes = k ? Object.keys(k.packed || {}) : []; }
+      codes.forEach(function (c) { if (out.indexOf(c) === -1) out.push(c); });
+    });
+    return out;
+  }
+
+  /* "Usually goes with": learned from past shoots. Works by item name, so any of several
+     identical units counts. Batteries are left out. Needs the pair on 2+ past shoots and
+     on at least half of the shoots that used the item. */
+  var GW_SKIP = { 'Battery': 1 };
+  function goesWith(s) {
+    if (!s || !S.model) return [];
+    var byId = {}; S.model.items.forEach(function (i) { byId[i.id] = i; });
+    var nm = function (id) { var i = byId[id]; return i ? String(i.name || id).trim().toLowerCase() : null; };
+    var seen = {}, pair = {};
+    S.model.sessions.forEach(function (o) {
+      if (o.id === s.id) return;
+      var names = {}; Object.keys(o.packed || {}).forEach(function (id) { var n = nm(id); if (n) names[n] = 1; });
+      var list = Object.keys(names); if (list.length < 2) return;
+      list.forEach(function (a) {
+        seen[a] = (seen[a] || 0) + 1;
+        var row = pair[a] || (pair[a] = {});
+        list.forEach(function (b) { if (b !== a) row[b] = (row[b] || 0) + 1; });
+      });
+    });
+    var have = {}; Object.keys(s.packed || {}).forEach(function (id) { var n = nm(id); if (n) have[n] = id; });
+    var best = {};
+    Object.keys(have).forEach(function (a) {
+      var row = pair[a]; if (!row) return;
+      Object.keys(row).forEach(function (b) {
+        if (have[b] || row[b] < 2 || row[b] / seen[a] < 0.5) return;
+        var score = row[b] / seen[a];
+        if (!best[b] || score > best[b].score) best[b] = { score: score, times: row[b], of: seen[a], withId: have[a] };
+      });
+    });
+    var planned = kitCodes(s), fromKits = [];
+    (S.model.kits || []).forEach(function (k) {
+      var hit = k.items.filter(function (id) { return s.packed[id]; })[0];
+      if (!hit) return;
+      k.items.forEach(function (id) {
+        var it = byId[id];
+        if (!it || s.packed[id] || planned.indexOf(id) > -1 || GW_SKIP[it.cat]) return;
+        if (fromKits.some(function (g) { return g.ids[0] === id; })) return;
+        var n0 = nm(id); if (have[n0]) return;
+        delete best[n0];
+        if (it.status !== 'In' || it.cond === 'Out of service') return;
+        fromKits.push({ name: it.name, ids: [id], withId: hit, kit: k.name, score: 2 });
+      });
+    });
+    return fromKits.concat(Object.keys(best).map(function (b) {
+      var units = S.model.items.filter(function (i) { return String(i.name || '').trim().toLowerCase() === b; });
+      if (!units.length || GW_SKIP[units[0].cat]) return null;
+      var free = units.filter(function (i) { return i.status === 'In' && i.cond !== 'Out of service'; });
+      if (!free.length) return null;
+      return { name: units[0].name, ids: free.map(function (i) { return i.id; }), withId: best[b].withId, times: best[b].times, of: best[b].of, score: best[b].score };
+    }).filter(function (g) { return g && planned.indexOf(g.ids[0]) === -1; }).sort(function (a, b) { return b.score - a.score || b.times - a.times; })).slice(0, 6);
+  }
+  function goesWithHtml(list, compact) {
+    if (!list.length) return '';
+    return '<p class="sec" style="margin-top:' + (compact ? 14 : 16) + 'px">Usually goes with</p><div class="group gw">' + list.map(function (g) {
+      var w = item(S.model, g.withId) || {};
+      return '<div class="row" style="min-height:58px"><span class="id">' + esc(g.ids[0]) + '</span><div class="grow"><p>' + esc(g.name) + '</p><p class="sub">' + (g.kit ? 'In the ' + esc(g.kit) + (/kit$/i.test(g.kit) ? '' : ' kit') : 'With ' + esc(w.name || g.withId) + ' on ' + g.times + ' of ' + g.of + ' shoots' + (g.ids.length > 1 ? ' · or ' + esc(g.ids.slice(1, 3).join(', ')) : '')) + '</p></div></div>';
+    }).join('') + '</div><p class="muted small" style="margin:8px 4px 0">Scan them if you need them. Nothing is added on its own.</p>';
   }
 
   /* ------------------------------------------------------------ navigation */
@@ -465,6 +541,7 @@
     else if (S.view === 'new') html = renderNew();
     else if (S.view === 'session') html = renderSession();
     else if (S.view === 'allback') html = renderAllBack();
+    else if (S.view === 'kit') html = renderKitEdit();
     app.innerHTML = html;
     if (keepSheet !== true || !S.sheet) renderSheet();
     positionToast();
@@ -641,7 +718,22 @@
     return h + '</div>';
   }
 
+  function itemsSeg() {
+    return '<div class="seg" style="margin:14px 0 0"><button class="' + (S.filters.itemsView !== 'kits' ? 'on' : '') + '" data-act="iview" data-v="items">Items</button><button class="' + (S.filters.itemsView === 'kits' ? 'on' : '') + '" data-act="iview" data-v="kits">Kits ' + ((S.model.kits || []).length || '') + '</button></div>';
+  }
+  function renderKits() {
+    var kits = S.model.kits || [];
+    var h = largeNav('Kits', null, '<span data-sync>' + syncChip() + '</span>') + itemsSeg();
+    h += '<p class="muted small" style="margin:12px 4px 0">Gear that always goes out together. Pick a kit when you start a shoot and its items show up in To pack.</p>';
+    if (!kits.length) h += '<div class="empty"><b>No kits yet</b>Make one for each setup, like FX3 kit or Interview lights.</div>';
+    else h += '<div class="group" style="margin-top:14px">' + kits.map(function (k) {
+      var names = k.items.slice(0, 3).map(function (id) { var it = item(S.model, id); return it ? it.name : id; }).join(', ') + (k.items.length > 3 ? ' +' + (k.items.length - 3) : '');
+      return '<button class="row press" data-act="kit-open" data-kid="' + esc(k.id) + '" style="min-height:66px"><div class="grow"><p class="clamp1" style="font-weight:600">' + esc(k.name) + '</p><p class="sub clamp1">' + plural(k.items.length, 'item') + (names ? ' · ' + esc(names) : '') + '</p></div>' + ic('chev', 16) + '</button>';
+    }).join('') + '</div>';
+    return h + '<button class="btn2 press" style="margin-top:16px" data-act="kit-new">' + ic('plus', 18, 2.4) + ' New kit</button>';
+  }
   function renderItems() {
+    if (S.filters.itemsView === 'kits') return renderKits();
     var m = S.model, f = S.filters, q = f.q.trim().toLowerCase();
     var all = m.items;
     var n = { all: all.length, In: 0, Out: 0, Missing: 0, oos: 0 };
@@ -658,7 +750,7 @@
     if (n.Missing) filt.push(['Missing', 'Missing ' + n.Missing]);
     if (n.oos) filt.push(['oos', 'Out of service ' + n.oos]);
     if (nReprint) filt.push(['reprint', 'Reprint ' + nReprint]);
-    var h = largeNav('Items', null, '<span data-sync>' + syncChip() + '</span>') +
+    var h = largeNav('Items', null, '<span data-sync>' + syncChip() + '</span>') + itemsSeg() +
       '<label style="margin-top:14px;height:44px;border-radius:22px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--fill)"><span class="muted">' + ic('search', 18) + '</span>' +
       '<span class="sr">Search items</span><input id="q" type="search" placeholder="Search name or ID" value="' + esc(f.q) + '" autocomplete="off" autocorrect="off" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:16px"></label>' +
       '<div class="scrollx" style="margin-top:12px">' + filt.map(function (x) { return '<button class="pill press' + (f.items === x[0] ? ' solid' : '') + '" data-act="ifilter" data-f="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
@@ -703,28 +795,98 @@
     return h + '</div>';
   }
 
+  /* ---------- kit editor */
+  function openKit(id) {
+    var k = id ? kitOf(id) : null;
+    S.kitForm = { id: k ? k.id : 'K' + uid().slice(-6).toUpperCase(), isNew: !k, name: k ? k.name : '', items: k ? k.items.slice() : [], q: '', err: '' };
+    go('kit');
+  }
+  function kitResults(q) {
+    var f = S.kitForm; q = fold(q); if (!q) return [];
+    return S.model.items.filter(function (i) { return f.items.indexOf(i.id) === -1 && fold(i.id + ' ' + i.name + ' ' + i.cat).indexOf(q) > -1; }).slice(0, 8);
+  }
+  function kitResultsHtml(q) {
+    var r = kitResults(q);
+    if (!fold(q)) return '';
+    if (!r.length) return '<p class="muted small" style="margin:10px 4px 0">No items match.</p>';
+    return '<div class="group" style="margin-top:10px">' + r.map(function (i) {
+      return '<button class="row press" data-act="kit-add" data-code="' + esc(i.id) + '"><span class="id">' + esc(i.id) + '</span><span style="flex:1;min-width:0">' + esc(i.name) + '</span><span class="icon-btn" style="color:var(--pack)">' + ic('plus', 20, 2.4) + '</span></button>';
+    }).join('') + '</div>';
+  }
+  function renderKitEdit() {
+    var f = S.kitForm; if (!f) { S.view = 'home'; return renderTabs(); }
+    var h = '<div class="view glow"><div class="topbar"><button class="circ glass press" data-act="back" aria-label="Back">' + ic('x', 20) + '</button><span class="ttl">' + (f.isNew ? 'New kit' : 'Edit kit') + '</span><span style="width:44px"></span></div>' +
+      '<div class="group" style="margin-top:14px"><label class="form-row" for="kn"><span class="muted" style="width:90px">Name</span><input id="kn" value="' + esc(f.name) + '" placeholder="e.g. FX3 kit" autocomplete="off" enterkeyhint="done"></label></div>' +
+      '<p class="sec">Items · ' + f.items.length + '</p>';
+    h += f.items.length ? '<div class="group">' + f.items.map(function (id) {
+      var it = item(S.model, id) || {};
+      return '<div class="row"><span class="id">' + esc(id) + '</span><span style="flex:1;min-width:0">' + esc(it.name || 'Unknown item') + '</span><button class="icon-btn press" data-act="kit-drop" data-code="' + esc(id) + '" aria-label="Remove ' + esc(id) + '">' + ic('x', 18, 2.2) + '</button></div>';
+    }).join('') + '</div>' : '<p class="muted small" style="margin:0 4px">Search below to add items.</p>';
+    h += '<p class="sec">Add items</p><label style="height:44px;border-radius:22px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--fill)"><span class="muted">' + ic('search', 18) + '</span><span class="sr">Search items to add</span>' +
+      '<input id="kq" type="search" placeholder="Search name or ID" value="' + esc(f.q) + '" autocomplete="off" autocorrect="off" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:16px"></label>' +
+      '<div id="kres">' + kitResultsHtml(f.q) + '</div>';
+    if (!f.isNew) h += '<button class="link press" style="margin-top:18px;color:var(--red)" data-act="kit-delete">Delete kit</button>';
+    h += '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action"><button class="cta press" data-act="kit-save">Save kit</button></div>';
+    return h;
+  }
+  function keepKitName() { var n = $('#kn'); if (n && S.kitForm) S.kitForm.name = n.value; }
+
   /* ---------- new session */
   function renderNew() {
     var f = S.form;
     var people = S.model.people;
     var kits = S.model.sessions.filter(function (s) { return Object.keys(s.packed || {}).length; }).slice(0, 6);
     var h = '<div class="view glow"><div class="topbar"><button class="circ glass press" data-act="back" aria-label="Cancel">' + ic('x', 20) + '</button><span class="ttl">New shoot</span><span style="width:44px"></span></div>' +
-      '<div class="group" style="margin-top:14px"><label class="form-row" for="nm"><span class="muted" style="width:90px">Shoot</span><input id="nm" value="' + esc(f.name) + '" placeholder="e.g. Hutong reel" autocomplete="off" enterkeyhint="done"></label>' +
+      '<div class="group" style="margin-top:14px"><label class="form-row" for="nm"><span class="muted" style="width:90px">Client</span><input id="nm" value="' + esc(f.name) + '" placeholder="Type a client" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>' +
       '<label class="form-row" for="dt"><span class="muted" style="flex:1">Shoot date</span><input id="dt" type="date" value="' + esc(f.shootDate) + '" style="flex:none;width:auto"></label></div>' +
+      '<div id="sugg" class="sugg" role="listbox" aria-label="Client suggestions">' + suggHtml(f.name) + '</div>' +
       '<p class="muted small" style="margin:8px 4px 0">No return date needed. It is recorded when the gear is checked back.</p>' +
       '<p class="sec">Who is going</p><div style="display:flex;flex-wrap:wrap;gap:8px">' + people.map(function (p) {
         var on = f.team.indexOf(p.email) > -1;
-        return '<button class="pill press' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-act="team" data-email="' + esc(p.email) + '">' + (on ? ic('check', 16, 2.4) : '') + esc(first(p.name)) + (isMe(p.email) ? ' (you)' : '') + '</button>';
+        return '<button class="pill press' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-act="team" data-email="' + esc(p.email) + '">' + (on ? ic('check', 16, 2.4) : '') + esc(first(p.name)) + '</button>';
       }).join('') + '</div>';
+    var picked = basedList(f.basedOn), kitsAll = (S.model.kits || []).filter(function (k) { return k.items.length; });
+    var tick = '<span style="color:var(--pack)">' + ic('check', 22, 2.6) + '</span>';
+    h += '<p class="sec">Start with</p><div class="group">' +
+      '<button class="row press" data-act="kit" data-sid=""><span style="flex:1;font-weight:' + (!picked.length ? 650 : 400) + '">Start empty</span>' + (!picked.length ? tick : '') + '</button></div>';
+    if (kitsAll.length) {
+      h += '<p class="sec">Kits <span class="muted" style="font-weight:400">· pick one or more</span></p><div class="group">' + kitsAll.map(function (k) {
+        var on = picked.indexOf('kit:' + k.id) > -1;
+        return '<button class="row press" data-act="kit" data-sid="kit:' + esc(k.id) + '" style="min-height:62px"><div class="grow"><p class="clamp1" style="font-weight:' + (on ? 650 : 400) + '">' + esc(k.name) + '</p><p class="sub">' + plural(k.items.length, 'item') + '</p></div>' + (on ? tick : '') + '</button>';
+      }).join('') + '</div>';
+    }
     if (kits.length) {
-      h += '<p class="sec">Start from a past kit</p><div class="group">' + kits.map(function (s) {
-        var on = f.basedOn === s.id;
-        return '<button class="row press" data-act="kit" data-sid="' + esc(s.id) + '" style="min-height:62px"><div class="grow"><p style="font-weight:' + (on ? 650 : 400) + '">' + esc(s.name) + '</p><p class="sub">' + fmtDate(s.shootDate) + ' · ' + plural(Object.keys(s.packed).length, 'item') + '</p></div>' +
-          (on ? '<span style="color:var(--pack)">' + ic('check', 22, 2.6) + '</span>' : '') + '</button>';
-      }).join('') + '<button class="row press" data-act="kit" data-sid=""><span style="flex:1">Start empty</span>' + (!f.basedOn ? '<span style="color:var(--pack)">' + ic('check', 22, 2.6) + '</span>' : '') + '</button></div>';
+      h += '<p class="sec">Past shoots</p><div class="group">' + kits.map(function (s) {
+        var on = picked.indexOf(s.id) > -1;
+        return '<button class="row press" data-act="kit" data-sid="' + esc(s.id) + '" style="min-height:62px"><div class="grow"><p style="font-weight:' + (on ? 650 : 400) + '">' + esc(s.name) + '</p><p class="sub">' + fmtDate(s.shootDate) + ' · ' + plural(Object.keys(s.packed).length, 'item') + '</p></div>' + (on ? tick : '') + '</button>';
+      }).join('') + '</div>';
     }
     h += '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action"><button class="cta press" data-act="create">' + ic('scan', 22, 2.2) + 'Start packing</button></div>';
     return h;
+  }
+  /* client suggestions: names come from the Photo Video Board client list */
+  function fold(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+  function clients() { return (S.model && S.model.clients) || []; }
+  function clientMatches(q) {
+    q = fold(q); if (!q) return [];
+    var starts = [], words = [], within = [];
+    clients().forEach(function (c) {
+      var f = fold(c);
+      if (f === q) return;
+      if (f.indexOf(q) === 0) starts.push(c);
+      else if ((' ' + f).indexOf(' ' + q) > -1) words.push(c);
+      else if (q.length > 1 && f.indexOf(q) > -1) within.push(c);
+    });
+    return starts.concat(words, within).slice(0, 6);
+  }
+  function suggHtml(q) {
+    return clientMatches(q).map(function (c) {
+      return '<button class="pill press" role="option" data-act="client-pick" data-name="' + esc(c) + '">' + esc(c) + '</button>';
+    }).join('');
+  }
+  function listedSpelling(name) {
+    var f = fold(name), hit = clients().filter(function (c) { return fold(c) === f; })[0];
+    return hit || name;
   }
   function openNew(basedOn) {
     var kit = basedOn ? sess(S.model, basedOn) : null;
@@ -735,8 +897,8 @@
   }
   function createSession() {
     var f = S.form;
-    f.name = ($('#nm').value || '').trim(); f.shootDate = $('#dt').value || todayIso();
-    if (!f.name) { f.err = 'Give the shoot a name.'; $('[data-err]').textContent = f.err; $('#nm').focus(); return; }
+    f.name = listedSpelling(($('#nm').value || '').trim()); f.shootDate = $('#dt').value || todayIso();
+    if (!f.name) { f.err = 'Type the client name.'; $('[data-err]').textContent = f.err; $('#nm').focus(); return; }
     var id = 'S' + todayIso().slice(2).replace(/-/g, '') + '-' + uid().slice(-4).toUpperCase();
     enqueue({ type: 'createSession', body: { id: id, name: f.name, shootDate: f.shootDate, team: f.team, basedOn: f.basedOn } });
     S.packTab = f.basedOn ? 'topack' : 'scanned';
@@ -824,9 +986,11 @@
       if (kit.length) h += '<div class="seg" style="margin:12px 0 4px"><button class="' + (tab === 'topack' ? 'on' : '') + '" data-act="ptab" data-t="topack">To pack ' + todo.length + '</button><button class="' + (tab === 'scanned' ? 'on' : '') + '" data-act="ptab" data-t="scanned">Scanned ' + codes.length + '</button></div>';
       if (tab === 'topack') {
         h += todo.length ? '<div>' + todo.map(function (k) { var it = item(S.model, k) || {}; return '<div class="row" style="padding:0 4px"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0">' + esc(it.name) + '</span><span class="muted small">' + esc(it.cat || '') + '</span></div>'; }).join('') + '</div>'
-          : '<div class="empty" style="padding:28px 12px"><b>Kit complete</b>Everything from the past kit is scanned.</div>';
+          : '<div class="empty" style="padding:28px 12px"><b>Kit complete</b>Everything from the past shoot is scanned.</div>';
       } else {
         var recent = codes.slice().sort(function (a, b) { return (s.packed[b].at || '').localeCompare(s.packed[a].at || ''); });
+        h += goesWithHtml(goesWith(s), true);
+        if (recent.length && goesWith(s).length) h += '<p class="sec" style="margin-top:18px">Scanned</p>';
         h += recent.length ? '<div style="margin:4px -16px 0">' + recent.map(function (k) {
           var it = item(S.model, k) || {};
           return '<div class="swipe" data-swipe="' + esc(k) + '"><button class="under" data-act="remove" data-code="' + esc(k) + '">' + ic('trash', 20) + 'Remove</button>' +
@@ -1133,10 +1297,12 @@
         '<p style="margin:16px 0 0;text-align:center"><span class="big" style="font-size:36px">' + codes.length + '</span> <span class="muted" style="font-size:15px">' + (codes.length === 1 ? 'item' : 'items') + ' packed</span></p>' +
         '<p class="muted small" style="text-align:center;margin:4px 0 0">' + esc(catSummary(codes)) + '</p>';
       if (skipped.length) {
-        h += '<p class="sec">From the past kit, not packed · ' + skipped.length + '</p><div class="group">' + skipped.slice(0, 8).map(function (k) {
+        h += '<p class="sec">From the past shoot, not packed · ' + skipped.length + '</p><div class="group">' + skipped.slice(0, 8).map(function (k) {
           var it = item(S.model, k) || {}; return '<div class="row"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0">' + esc(it.name) + '</span>' + chip('Not packed', 'grey') + '</div>';
         }).join('') + '</div><p class="muted small" style="margin:10px 4px 0">Not needed today? You can leave them.</p>';
       }
+      var gw = goesWith(s);
+      if (gw.length) h += goesWithHtml(gw.slice(0, 4), false).replace('Scan them if you need them. Nothing is added on its own.', 'Not needed today? You can go without them.');
       h += codes.length ? '<button class="cta press" style="margin-top:18px" data-act="confirm-packing">Confirm packing</button>'
         : '<p class="err">Scan at least one item first.</p>';
       h += '<button class="link press" style="margin-top:4px" data-act="close-sheet">Keep scanning</button>';
@@ -1171,6 +1337,9 @@
         (ss.phase !== 'Closed' && ss.phase !== 'Checking' ? '<button class="row press" data-act="edit-items"><span style="flex:1">Add or remove items</span>' + ic('chev', 16) + '</button>' : '') +
         (ss.phase !== 'Closed' ? '<button class="row press" data-act="snooze"><span style="flex:1">Still shooting, remind me tomorrow</span></button>' : '') +
         (S.me.isAdmin ? '<button class="row press" data-act="ask-delete" style="color:var(--red)"><span style="flex:1">Delete this shoot</span>' + ic('trash', 18) + '</button>' : '') + '</div>';
+    } else if (sh.type === 'kitdel') {
+      h = sheetHead('Delete this kit?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc((S.kitForm && S.kitForm.name) || '') + '. Shoots already started from it keep their items.</p>' +
+        '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="kit-delete-yes">Delete kit</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep it</button>';
     } else if (sh.type === 'delete') {
       h = sheetHead('Delete shoot') + '<p style="margin:16px 4px 0;font-size:15px">Delete <b>' + esc(s.name) + '</b>? All its scans are removed and every item goes back to In. This cannot be undone.</p>' +
         '<button class="cta red press" style="margin-top:18px" data-act="delete-session">Delete shoot</button><button class="link press" data-act="close-sheet">Keep it</button>';
@@ -1250,13 +1419,51 @@
         if (i > -1) { if (!isMe(em)) S.form.team.splice(i, 1); } else S.form.team.push(em);
         var sc = $('.view').scrollTop; render(); $('.view').scrollTop = sc; break;
       }
+      case 'client-pick': {
+        var nmEl = $('#nm'); if (!nmEl) break;
+        nmEl.value = el.dataset.name; if (S.form) S.form.name = el.dataset.name;
+        $('#sugg').innerHTML = '';
+        haptic();
+        break;
+      }
       case 'kit': {
-        S.form.name = $('#nm').value; S.form.shootDate = $('#dt').value; S.form.basedOn = el.dataset.sid;
-        var k = sess(S.model, el.dataset.sid);
-        if (k && !S.form.name) S.form.name = k.name;
+        S.form.name = $('#nm').value; S.form.shootDate = $('#dt').value;
+        var pick = el.dataset.sid, cur = basedList(S.form.basedOn);
+        if (!pick) cur = [];
+        else if (pick.indexOf('kit:') === 0) cur = cur.indexOf(pick) > -1 ? cur.filter(function (x) { return x !== pick; }) : cur.concat(pick);
+        else { var had = cur.indexOf(pick) > -1; cur = cur.filter(function (x) { return x.indexOf('kit:') === 0; }); if (!had) cur.push(pick); }
+        S.form.basedOn = cur.join(',');
+        var k = sess(S.model, pick);
+        if (k && !S.form.name && cur.indexOf(pick) > -1) S.form.name = k.name;
         var sc2 = $('.view').scrollTop; render(); $('.view').scrollTop = sc2; break;
       }
       case 'create': createSession(); break;
+      case 'iview': S.filters.itemsView = el.dataset.v; render(); break;
+      case 'kit-new': openKit(''); break;
+      case 'kit-open': openKit(el.dataset.kid); break;
+      case 'kit-add': {
+        keepKitName(); S.kitForm.items.push(el.dataset.code); S.kitForm.q = '';
+        render(); haptic();
+        var kq = $('#kq'); if (kq) kq.focus();
+        break;
+      }
+      case 'kit-drop': keepKitName(); S.kitForm.items = S.kitForm.items.filter(function (x) { return x !== el.dataset.code; }); { var sc3 = $('.view').scrollTop; render(); $('.view').scrollTop = sc3; } break;
+      case 'kit-save': {
+        keepKitName(); var kf = S.kitForm; kf.name = kf.name.trim();
+        if (!kf.name) { kf.err = 'Give the kit a name.'; $('[data-err]').textContent = kf.err; $('#kn').focus(); break; }
+        if (!kf.items.length) { kf.err = 'Add at least one item.'; $('[data-err]').textContent = kf.err; break; }
+        enqueue({ type: 'saveKit', body: { id: kf.id, name: kf.name, items: kf.items } });
+        S.filters.itemsView = 'kits'; goBack();
+        toast({ title: 'Kit saved', sub: kf.name + ' · ' + plural(kf.items.length, 'item'), kind: 'ok' });
+        break;
+      }
+      case 'kit-delete': S.sheet = { type: 'kitdel' }; renderSheet(); break;
+      case 'kit-delete-yes': {
+        enqueue({ type: 'deleteKit', body: { id: S.kitForm.id } });
+        S.sheet = null; S.filters.itemsView = 'kits'; goBack();
+        toast({ title: 'Kit deleted', kind: 'grey' });
+        break;
+      }
       case 'leave': S.stack = []; S.view = 'home'; S.tab = 'home'; S.sheet = null; render(); break;
       case 'done-packing': S.sheet = { type: 'done' }; renderSheet(); break;
       case 'confirm-packing':
@@ -1322,6 +1529,16 @@
     }
   });
   document.addEventListener('input', function (e) {
+    if (e.target.id === 'kq') {
+      if (S.kitForm) S.kitForm.q = e.target.value;
+      var kr = $('#kres'); if (kr) kr.innerHTML = kitResultsHtml(e.target.value);
+      return;
+    }
+    if (e.target.id === 'nm') {
+      if (S.form) S.form.name = e.target.value;
+      var sg = $('#sugg'); if (sg) sg.innerHTML = suggHtml(e.target.value);
+      return;
+    }
     if (e.target.id === 'q') {
       S.filters.q = e.target.value;
       var pos = e.target.selectionStart; render();

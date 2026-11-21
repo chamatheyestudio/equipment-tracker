@@ -17,7 +17,8 @@ var COLS = {
   People: ['Email', 'Name', 'IsAdmin'],
   Sessions: ['SessionID', 'ShootName', 'ShootDate', 'ReturnDate', 'BasedOn', 'PackedBy', 'Team', 'Phase', 'Created',
     'PackedAt', 'ClosedAt', 'ClosedBy', 'SendReport', 'ReportSent', 'ReminderSent', 'CheckStartedAt', 'SnoozeUntil', 'ReportUrl'],
-  Scans: ['ScanID', 'Timestamp', 'Item', 'Session', 'Direction', 'ScannedBy', 'Damaged', 'Note', 'ClientID', 'Method']
+  Scans: ['ScanID', 'Timestamp', 'Item', 'Session', 'Direction', 'ScannedBy', 'Damaged', 'Note', 'ClientID', 'Method'],
+  Kits: ['KitID', 'Name', 'Items', 'UpdatedBy', 'UpdatedAt']
 };
 
 function P() { return PropertiesService.getScriptProperties(); }
@@ -236,6 +237,8 @@ var ACTIONS = {
   close: closeSession,
   resend: resendReport,
   clearReprint: clearReprint,
+  saveKit: saveKit,
+  deleteKit: deleteKit,
   deleteSession: deleteSession,
   snooze: function (me, b) { var t = table('Sessions'); var s = findSession(t, b.sessionId); setCell(t, s, 'SnoozeUntil', new Date(Date.now() + 864e5)); return {}; }
 };
@@ -329,8 +332,64 @@ function buildState(me) {
     items: items.rows.filter(function (r) { return r.ItemID; }).map(function (r) {
       return { id: norm(r.ItemID), name: r.Name, cat: r.Category, cond: r.Condition || 'OK', status: r.Status || 'In', session: String(r.Session || ''), reprint: truthy(r.Reprint), lastSeen: iso(r.LastSeen) };
     }),
-    sessions: sessions
+    sessions: sessions,
+    kits: kitList(),
+    clients: clientList()
   };
+}
+
+/* ---------------------------------------------------------------- kits */
+/** Named setups (FX3 kit, Interview lights): a list of item IDs the team picks when starting a shoot. */
+function kitTable() {
+  if (!book().getSheetByName('Kits')) ensureCols(book(), 'Kits', COLS.Kits);
+  return table('Kits');
+}
+function kitList() {
+  try {
+    if (!book().getSheetByName('Kits')) return [];
+    return table('Kits').rows.filter(function (r) { return r.KitID && r.Name; }).map(function (r) {
+      return { id: String(r.KitID), name: String(r.Name), items: String(r.Items || '').split(',').map(norm).filter(String), updatedBy: r.UpdatedBy || '', updatedAt: iso(r.UpdatedAt) };
+    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  } catch (e) { return []; }
+}
+function saveKit(me, b) {
+  var name = String(b.name || '').trim();
+  if (!b.id || !name) return { ok: false, error: 'Give the kit a name.' };
+  var ids = (b.items || []).map(norm).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  var t = kitTable();
+  var row = t.rows.filter(function (r) { return String(r.KitID) === String(b.id); })[0];
+  var vals = { KitID: b.id, Name: name, Items: ids.join(','), UpdatedBy: me.email, UpdatedAt: new Date() };
+  if (row) Object.keys(vals).forEach(function (k) { setCell(t, row, k, vals[k]); });
+  else t.sh.appendRow(t.head.map(function (h) { return vals[h] !== undefined ? vals[h] : ''; }));
+  return {};
+}
+function deleteKit(me, b) {
+  var t = kitTable();
+  var row = t.rows.filter(function (r) { return String(r.KitID) === String(b.id); })[0];
+  if (row) t.sh.deleteRow(row._r);
+  return {};
+}
+
+/** Client names for New shoot suggestions, read live from the Photo Video Board sheet (Clients tab, Active = Yes). */
+var CLIENTS_SHEET = '1PHuPDvyWW8Q8Zkz90W7feWnQfd2M9grWdjX-11gve_w';
+function clientList() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('clients');
+  if (hit) { try { return JSON.parse(hit); } catch (e) { } }
+  try {
+    var sh = SpreadsheetApp.openById(CLIENTS_SHEET).getSheetByName('Clients');
+    var v = sh.getDataRange().getValues(), seen = {}, out = [];
+    for (var i = 1; i < v.length; i++) {
+      var name = String(v[i][0] || '').trim();
+      if (!name || String(v[i][2] || '').trim().toLowerCase() !== 'yes') continue;
+      if (name.toLowerCase().replace(/\s+/g, '') === 'eyestudio') continue;
+      if (seen[name.toLowerCase()]) continue;
+      seen[name.toLowerCase()] = 1; out.push(name);
+    }
+    out.sort(function (a, b) { return a.localeCompare(b); });
+    cache.put('clients', JSON.stringify(out), 300);
+    return out;
+  } catch (e) { return []; }
 }
 
 function createSession(me, b) {

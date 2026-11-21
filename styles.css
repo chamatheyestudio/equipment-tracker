@@ -339,3 +339,16 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .card-act.ret { background: var(--ret); }
 .card:active .card-act { filter: brightness(1.08); transform: scale(.985); }
 .type-link { background: none; border: 0; height: 44px; padding: 0 4px; color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* client suggestions under the New shoot name */
+.sugg { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 2px 0; }
+.sugg:empty { display: none; }
+.sugg .pill { min-height: 40px; }
+
+/* usually goes with: a hint, not a task, so it sits a little quieter than the scanned list */
+.gw { background: transparent; border: 1px dashed rgba(255, 212, 59, .35); }
+.gw .id { color: var(--pack); }
+
+/* small icon buttons that line up on the right edge of a row */
+.icon-btn { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--muted); border-radius: 16px; margin-right: -4px; }
+.clamp1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
