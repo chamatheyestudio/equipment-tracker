@@ -119,7 +119,8 @@ function dateOnly(v) {
   return Utilities.formatDate(d, 'Asia/Dubai', 'yyyy-MM-dd');
 }
 function truthy(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
-function norm(id) { return String(id || '').trim().toUpperCase(); }
+/** Item codes look like ES007. Typing 7, 007 or es7 all mean ES007. */
+function norm(id) { var v = String(id || '').trim().toUpperCase(); var m = v.replace(/[\s-]/g, '').match(/^(?:ES)?(\d+)$/); return m ? 'ES' + String(parseInt(m[1], 10)).padStart(3, '0') : v; }
 
 /* ---------------------------------------------------------------- auth */
 
@@ -565,8 +566,8 @@ function sendReport(s, items, scans) {
 
 function notifyFound(it, me) {
   MailApp.sendEmail({
-    to: ADMIN_EMAIL, subject: 'Found: ' + it.ItemID + ' ' + it.Name,
-    htmlBody: '<div style="font-family:Arial,sans-serif">' + esc(nameOf(me.email)) + ' just scanned <b>' + esc(it.ItemID + ' ' + it.Name) + '</b>, which was marked missing. It is now back in.</div>',
+    to: ADMIN_EMAIL, subject: 'Found: ' + norm(it.ItemID) + ' ' + it.Name,
+    htmlBody: '<div style="font-family:Arial,sans-serif">' + esc(nameOf(me.email)) + ' just scanned <b>' + esc(norm(it.ItemID) + ' ' + it.Name) + '</b>, which was marked missing. It is now back in.</div>',
     name: 'EyeStudio Equipment Tracker'
   });
 }

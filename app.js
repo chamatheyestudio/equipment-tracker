@@ -40,7 +40,8 @@
   /* ------------------------------------------------------------ helpers */
   function esc(x) { return String(x === undefined || x === null ? '' : x).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function $(sel, root) { return (root || document).querySelector(sel); }
-  function norm(x) { return String(x || '').trim().toUpperCase(); }
+  /* item codes are numbers like 001; typing 7, 007 or es7 all mean ES007 */
+  function norm(x) { var v = String(x || '').trim().toUpperCase(); var m = v.replace(/[\s-]/g, '').match(/^(?:ES)?(\d+)$/); return m ? 'ES' + String(parseInt(m[1], 10)).padStart(3, '0') : v; }
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function first(name) { return String(name || '').split(' ')[0]; }
@@ -1266,7 +1267,7 @@
       var tit = sh.code ? item(S.model, sh.code) : null;
       h = sheetHead('Type the item ID') +
         '<p class="muted small" style="margin:8px 4px 0">Only when the sticker is lost or won\u2019t scan. It shows as typed in the report' + (pk2 ? '' : ', so the team can see it was not scanned') + '.</p>' +
-        '<label class="sr" for="tid">Item ID</label><div class="field" style="margin-top:14px;background:rgba(255,255,255,.08)"><input id="tid" placeholder="e.g. 8-L" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="8" value="' + esc(sh.code || '') + '" style="text-transform:uppercase;font-weight:700;letter-spacing:.04em"></div>' +
+        '<label class="sr" for="tid">Item ID</label><div class="field" style="margin-top:14px;background:rgba(255,255,255,.08)"><input id="tid" placeholder="e.g. 42 or ES042" inputmode="numeric" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false" maxlength="8" value="' + esc(sh.code || '') + '" style="text-transform:uppercase;font-weight:700;letter-spacing:.04em"></div>' +
         '<p class="small" data-tmatch style="margin:8px 4px 0;min-height:18px;' + (sh.err ? 'color:var(--red)' : 'color:var(--muted)') + '">' + esc(sh.err || (tit ? tit.name + ' \u00b7 ' + tit.cat : '')) + '</p>' +
         '<p class="sec" style="margin-top:14px">Why are you typing it?</p><div style="display:flex;flex-wrap:wrap;gap:8px">' +
         ['Sticker missing', 'Sticker damaged', 'Sticker won\u2019t scan'].map(function (r) { return '<button class="pill press' + (sh.reason === r ? ' on' : '') + '" data-act="type-reason" data-r="' + esc(r) + '">' + (sh.reason === r ? ic('check', 16, 2.4) : '') + esc(r) + '</button>'; }).join('') + '</div>' +
