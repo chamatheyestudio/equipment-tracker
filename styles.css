@@ -352,3 +352,17 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 /* small icon buttons that line up on the right edge of a row */
 .icon-btn { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--muted); border-radius: 16px; margin-right: -4px; }
 .clamp1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.segdot { display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--ret); vertical-align: middle; margin: 0 0 2px 4px; }
+.sheet .row[role="button"] { cursor: pointer; }
+.tabbar button { position: relative; }
+.tabdot { position: absolute; top: 7px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 4px; background: var(--ret); box-shadow: 0 0 0 2px rgba(20, 21, 28, .9); }
+.tabbar button { position: relative; }
+.tabdot { position: absolute; top: 7px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 4px; background: var(--ret); box-shadow: 0 0 0 2px rgba(20, 21, 28, .9); }
+.tabbar button { min-width: 0; white-space: nowrap; letter-spacing: -.1px; }
+.tabbar button { flex-direction: row; gap: 6px; font-size: 13px; font-weight: 650; transition: flex .25s ease; }
+.tabbar button.on { flex: 2.1; }
+.tabbar button span { overflow: hidden; text-overflow: ellipsis; }
+.tabdot { top: 10px; left: calc(50% + 6px); }
+.tabbar button.on .tabdot { left: 22px; }
+@media (prefers-reduced-motion: reduce) { .tabbar button { transition: none; } }
+.stepno { flex: none; width: 26px; height: 26px; border-radius: 13px; background: rgba(var(--ret-rgb, 167, 139, 250), .18); color: var(--ret); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }

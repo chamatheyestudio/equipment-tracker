@@ -18,7 +18,8 @@ var COLS = {
   Sessions: ['SessionID', 'ShootName', 'ShootDate', 'ReturnDate', 'BasedOn', 'PackedBy', 'Team', 'Phase', 'Created',
     'PackedAt', 'ClosedAt', 'ClosedBy', 'SendReport', 'ReportSent', 'ReminderSent', 'CheckStartedAt', 'SnoozeUntil', 'ReportUrl'],
   Scans: ['ScanID', 'Timestamp', 'Item', 'Session', 'Direction', 'ScannedBy', 'Damaged', 'Note', 'ClientID', 'Method'],
-  Kits: ['KitID', 'Name', 'Items', 'UpdatedBy', 'UpdatedAt']
+  Kits: ['KitID', 'Name', 'Items', 'UpdatedBy', 'UpdatedAt'],
+  Checks: ['CheckID', 'Date', 'People', 'Status', 'CreatedBy', 'CreatedAt', 'StartedAt', 'DoneAt', 'DoneBy', 'ReportUrl', 'NotifiedAt', 'ReminderSent', 'Counts', 'EscalatedAt']
 };
 
 function P() { return PropertiesService.getScriptProperties(); }
@@ -241,6 +242,13 @@ var ACTIONS = {
   saveKit: saveKit,
   deleteKit: deleteKit,
   deleteSession: deleteSession,
+  planCheck: planCheck,
+  cancelCheck: cancelCheck,
+  checkScan: checkScan,
+  checkProblem: checkProblem,
+  finishCheck: finishCheck,
+  saveCheckTo: saveCheckTo,
+  checkReport: checkReport,
   snooze: function (me, b) { var t = table('Sessions'); var s = findSession(t, b.sessionId); setCell(t, s, 'SnoozeUntil', new Date(Date.now() + 864e5)); return {}; }
 };
 
@@ -335,7 +343,9 @@ function buildState(me) {
     }),
     sessions: sessions,
     kits: kitList(),
-    clients: clientList()
+    clients: clientList(),
+    checks: checkList(scans),
+    checkTo: checkTo()
   };
 }
 
@@ -575,8 +585,9 @@ function notifyFound(it, me) {
 /* --------------------------------------------------- hourly reminder */
 
 function hourly() {
+  try { checkReminders(); } catch (e) { console.error(e); }
   var nowD = new Date();
-  if (nowD.getMonth() === 0 && nowD.getDate() === 1 && nowD.getHours() === 3) archiveOldScans();
+  if (nowD.getDate() === 1 && nowD.getHours() === 3) archiveOldScans();
   var st = table('Sessions'), scans = table('Scans');
   var now = Date.now();
   st.rows.forEach(function (s) {
@@ -628,12 +639,14 @@ function deleteSession(me, b) {
   return {};
 }
 
-/** Once a year: moves scans of sessions closed more than a year ago to "Scans Archive", so the app stays fast. */
+/** Once a month: moves scans of sessions closed more than a year ago, and check ticks older than 90 days, to "Scans Archive", so the app stays fast. */
 function archiveOldScans() {
   var st = table('Sessions'), scans = table('Scans');
   var cutoff = Date.now() - 365 * 864e5;
   var old = {};
   st.rows.forEach(function (s) { if (s.Phase === 'Closed' && s.ClosedAt instanceof Date && s.ClosedAt.getTime() < cutoff) old[String(s.SessionID)] = 1; });
+  // equipment check ticks are only needed for a while: the report PDF keeps the full list
+  if (book().getSheetByName('Checks')) table('Checks').rows.forEach(function (c) { if (c.Status === 'Done' && c.DoneAt instanceof Date && c.DoneAt.getTime() < Date.now() - 90 * 864e5) old[String(c.CheckID)] = 1; });
   var move = scans.rows.filter(function (r) { return old[String(r.Session)]; });
   if (!move.length) return 'Nothing to archive';
   var ss = book();
@@ -764,4 +777,412 @@ function reportHtml(s, m, sum, T, full) {
 function sendPackedEmail(s, items, scans, me) {
   var e = packedEmailHtml(s, itemMap(items), sessionSummary(s, scans), me);
   MailApp.sendEmail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Gear out · ' + s.ShootName + ' · ' + e.count + ' items', htmlBody: e.html, name: 'EyeStudio Equipment Tracker' });
+}
+
+/* ------------------------------------------------------- weekly equipment check */
+/** One check at a time. Admin picks the day and the people; both can change until it is finished.
+ *  Each tick is a Scans row with Session = CheckID and Direction SEEN. Finishing marks anything not seen as Missing. */
+function checkTable() {
+  if (!book().getSheetByName('Checks')) ensureCols(book(), 'Checks', COLS.Checks);
+  return table('Checks');
+}
+function findCheck(t, id) {
+  var c = t.rows.filter(function (r) { return String(r.CheckID) === String(id); })[0];
+  if (!c) throw new Error('Check not found');
+  return c;
+}
+function emailsOf(v) { return String(v || '').split(',').map(function (x) { return x.trim().toLowerCase(); }).filter(String); }
+function checkTo() { var v = emailsOf(prop('CHECK_TO')); return v.length ? v : [ADMIN_EMAIL]; }
+function dayLabel(d) { return d ? Utilities.formatDate(d instanceof Date ? d : new Date(d), 'Asia/Dubai', 'EEE d MMM') : ''; }
+function namesOf(list) {
+  var n = list.map(function (e) { return first_(nameOf(e)); });
+  return n.length < 2 ? n.join('') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+}
+function first_(n) { return String(n || '').split(' ')[0]; }
+
+/** seen: { code: { by, at, typed, problem } }, found: codes that were missing and turned up in this check */
+function checkSummaries(ids, scans) {
+  var out = {};
+  Object.keys(ids).forEach(function (id) { out[id] = { seen: {}, found: {}, backin: {} }; });
+  scans.rows.forEach(function (r) {
+    var sid = String(r.Session), d = String(r.Direction);
+    if (d === 'SEEN' && out[sid]) {
+      var m = String(r.Method || '');
+      out[sid].seen[norm(r.Item)] = { by: r.ScannedBy, at: iso(r.Timestamp), typed: m.indexOf('Typed') === 0 ? m.replace(/^Typed:\s*/, '') : '', problem: truthy(r.Damaged) ? String(r.Note || 'Problem') : '' };
+    }
+    if (d === 'IN') {
+      var f = String(r.Note || '').match(/^(Found in|Back in from) the equipment check (W\S+)$/);
+      if (f && out[f[2]]) out[f[2]][f[1] === 'Found in' ? 'found' : 'backin'][norm(r.Item)] = String(r.Session);
+    }
+  });
+  return out;
+}
+
+function checkList(scans) {
+  try {
+    if (!book().getSheetByName('Checks')) return [];
+    var rows = table('Checks').rows.filter(function (r) { return r.CheckID; });
+    rows.sort(function (a, b) { return (dateOnly(b.Date) + iso(b.CreatedAt)).localeCompare(dateOnly(a.Date) + iso(a.CreatedAt)); });
+    rows = rows.slice(0, 20);
+    var want = {};
+    rows.forEach(function (r) { if (r.Status !== 'Done') want[String(r.CheckID)] = 1; });
+    var sums = checkSummaries(want, scans);
+    return rows.map(function (r) {
+      var id = String(r.CheckID), counts = {};
+      try { counts = JSON.parse(r.Counts || '{}'); } catch (e) { }
+      return {
+        id: id, date: dateOnly(r.Date), people: emailsOf(r.People), status: String(r.Status || 'Planned'), createdBy: r.CreatedBy || '',
+        startedAt: iso(r.StartedAt), doneAt: iso(r.DoneAt), doneBy: r.DoneBy || '', reportUrl: r.ReportUrl || '', counts: counts,
+        seen: sums[id] ? sums[id].seen : {}
+      };
+    });
+  } catch (e) { return []; }
+}
+
+function planCheck(me, b) {
+  if (!me.isAdmin) return { ok: false, error: 'Only Chamath can plan the check.' };
+  var date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? String(b.date) : dateOnly(new Date());
+  var ppl = (b.people || []).map(function (x) { return String(x).trim().toLowerCase(); })
+    .filter(function (x, i, a) { return x && a.indexOf(x) === i && person(x); });
+  if (!ppl.length) return { ok: false, error: 'Pick who is doing the check.' };
+  var t = checkTable();
+  var row = t.rows.filter(function (r) { return String(r.CheckID) === String(b.id); })[0] ||
+    t.rows.filter(function (r) { return r.CheckID && r.Status !== 'Done'; })[0];
+  var day = new Date(date + 'T00:00:00'), today = dateOnly(new Date());
+  if (row) {
+    if (row.Status === 'Done') return { ok: false, error: 'This check is already finished.' };
+    var was = { date: dateOnly(row.Date), people: emailsOf(row.People) };
+    setCell(t, row, 'Date', day); setCell(t, row, 'People', ppl.join(', '));
+    if (was.date !== date) { setCell(t, row, 'NotifiedAt', date === today ? new Date() : ''); setCell(t, row, 'ReminderSent', ''); }
+    if (was.date !== date || was.people.join(',') !== ppl.join(',')) sendCheckPlanned(row, me, was);
+    return { checkId: String(row.CheckID) };
+  }
+  var id = /^W[0-9A-Z-]{4,24}$/.test(String(b.id || '')) ? String(b.id) : 'W' + Utilities.formatDate(new Date(), 'Asia/Dubai', 'yyMMdd') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
+  var c = append(t, {
+    CheckID: id, Date: day, People: ppl.join(', '), Status: 'Planned', CreatedBy: me.email, CreatedAt: new Date(),
+    StartedAt: '', DoneAt: '', DoneBy: '', ReportUrl: '', NotifiedAt: date === today ? new Date() : '', ReminderSent: '', Counts: ''
+  });
+  sendCheckPlanned(c, me, null);
+  return { checkId: id };
+}
+
+function cancelCheck(me, b) {
+  if (!me.isAdmin) return { ok: false, error: 'Only Chamath can cancel the check.' };
+  var t = checkTable(), c = findCheck(t, b.checkId);
+  if (c.Status === 'Done') return { ok: false, error: 'This check is already finished.' };
+  var scans = table('Scans'), id = String(c.CheckID);
+  scans.rows.filter(function (r) { return String(r.Session) === id && String(r.Direction) === 'SEEN'; })
+    .map(function (r) { return r._r; }).sort(function (a, z) { return z - a; }).forEach(function (n) { scans.sh.deleteRow(n); });
+  try { sendCheckCancelled(c, me); } catch (e) { console.error(e); }
+  t.sh.deleteRow(c._r);
+  return {};
+}
+
+function checkScan(me, b) {
+  var t = checkTable(), c = findCheck(t, b.checkId);
+  var items = table('Items'), scans = table('Scans');
+  var code = norm(b.itemId), it = itemMap(items)[code];
+  if (!it) return { result: 'unknown', code: code };
+  if (c.Status === 'Done') {
+    // a phone that was offline sends its ticks after someone finished: clear what finishing marked missing
+    if (it.Status === 'Missing' && String(it.Session) === String(c.CheckID)) {
+      scanRow(scans, { item: code, session: it.Session, dir: 'IN', by: me.email, clientId: b.clientId, note: 'Scanned after the equipment check was finished' });
+      setCell(items, it, 'Status', 'In'); setCell(items, it, 'Session', ''); setCell(items, it, 'LastSeen', new Date());
+      return { result: 'late', item: code, label: code + ' ' + it.Name };
+    }
+    return { result: 'closed' };
+  }
+  if (b.clientId && scans.rows.some(function (r) { return String(r.ClientID) === String(b.clientId); })) return { result: 'dup', item: code };
+  var id = String(c.CheckID), label = code + ' ' + it.Name;
+  if (scans.rows.some(function (r) { return String(r.Session) === id && String(r.Direction) === 'SEEN' && norm(r.Item) === code; })) return { result: 'already', item: code, label: label };
+  if (c.Status !== 'Open') { setCell(t, c, 'Status', 'Open'); setCell(t, c, 'StartedAt', new Date()); }
+  var method = b.typed ? 'Typed: ' + String(b.reason || 'No reason given').slice(0, 60) : 'Scanned';
+  scanRow(scans, { item: code, session: id, dir: 'SEEN', by: me.email, clientId: b.clientId, method: method });
+  markSticker(items, it, b);
+  setCell(items, it, 'LastSeen', new Date());
+  if (it.Status === 'Missing') {
+    // it turned up: clear it. The report lists it under Found again, so no separate email.
+    scanRow(scans, { item: code, session: it.Session, dir: 'IN', by: me.email, note: 'Found in the equipment check ' + id });
+    setCell(items, it, 'Status', 'In'); setCell(items, it, 'Session', '');
+    return { result: 'found', item: code, label: label };
+  }
+  if (it.Status === 'Out') {
+    var sh = table('Sessions').rows.filter(function (x) { return String(x.SessionID) === String(it.Session); })[0];
+    // packed for a shoot that has not left yet: it is in the bag, leave it on the shoot
+    if (sh && sh.Phase === 'Packing') return { result: 'onshoot', item: code, label: label };
+    // the shoot is out, but the item is here: it never left or nobody checked it back
+    scanRow(scans, { item: code, session: it.Session, dir: 'IN', by: me.email, note: 'Back in from the equipment check ' + id });
+    setCell(items, it, 'Status', 'In'); setCell(items, it, 'Session', '');
+    return { result: 'backin', item: code, label: label, shoot: sh ? sh.ShootName : '' };
+  }
+  return { result: 'seen', item: code, label: label };
+}
+
+var PROBLEM_KINDS = ['Broken', 'Locked', 'Something else'];
+function checkProblem(me, b) {
+  var scans = table('Scans'), items = table('Items');
+  var code = norm(b.itemId);
+  var rows = scans.rows.filter(function (r) { return String(r.Session) === String(b.checkId) && String(r.Direction) === 'SEEN' && norm(r.Item) === code; });
+  if (!rows.length) return { ok: false, error: 'Scan the item first.' };
+  var r = rows[rows.length - 1];
+  var kind = PROBLEM_KINDS.indexOf(b.kind) > -1 ? b.kind : 'Something else';
+  var text = String(b.note || '').trim().slice(0, 400);
+  var note = [kind === 'Something else' ? '' : kind, text].filter(String).join(': ') || 'Problem';
+  note += ' (by ' + nameOf(me.email) + ')';
+  if (b.photo && /^data:image\/(jpeg|png);base64,/.test(b.photo) && b.photo.length < 4e6) {
+    var bytes = Utilities.base64Decode(b.photo.split(',')[1]);
+    var f = photosFolder().createFile(Utilities.newBlob(bytes, 'image/jpeg', code + ' check ' + Utilities.formatDate(new Date(), 'Asia/Dubai', 'yyyy-MM-dd HHmm') + '.jpg'));
+    note += ' Photo: ' + f.getUrl();
+  }
+  setCell(scans, r, 'Damaged', true);
+  setCell(scans, r, 'Note', note);
+  var it = itemMap(items)[code];
+  if (it && kind === 'Broken') setCell(items, it, 'Condition', 'Damaged');
+  return {};
+}
+
+/** Writes one column for many rows in a single call (setCell row by row is slow for 100+ items). */
+function setColumn(t, col, changes) {
+  var c = t.idx[col], n = t.sh.getLastRow() - 1;
+  if (c === undefined || n < 1 || !changes.length) return;
+  var rg = t.sh.getRange(2, c + 1, n, 1), v = rg.getValues();
+  changes.forEach(function (x) { v[x.row._r - 2][0] = x.val; x.row[col] = x.val; });
+  rg.setValues(v);
+}
+
+function finishCheck(me, b) {
+  var t = checkTable(), c = findCheck(t, b.checkId);
+  if (c.Status === 'Done') return { reportUrl: c.ReportUrl || '' };
+  if (!me.isAdmin && emailsOf(c.People).indexOf(me.email) === -1) return { ok: false, error: 'Only ' + namesOf(emailsOf(c.People)) + ' or Chamath can finish this check.' };
+  var items = table('Items'), scans = table('Scans'), st = table('Sessions');
+  var id = String(c.CheckID);
+  var prev = t.rows.filter(function (r) { return r.Status === 'Done' && String(r.CheckID) !== id; })
+    .sort(function (a, z) { return iso(z.DoneAt).localeCompare(iso(a.DoneAt)); })[0];
+  var want = {}; want[id] = 1; if (prev) want[String(prev.CheckID)] = 1;
+  var sums = checkSummaries(want, scans), sum = sums[id], prevSum = prev ? sums[String(prev.CheckID)] : null;
+  var d = { seen: sum.seen, found: sum.found, backin: sum.backin, onShoot: [], newMissing: [], stillMissing: [], oos: [], prev: prev, prevSeen: prevSum ? prevSum.seen : {} };
+  var shootName = {}, shootLate = {};
+  st.rows.forEach(function (s) {
+    shootName[String(s.SessionID)] = s.ShootName;
+    if (s.Phase !== 'Closed' && s.Phase !== 'Packing' && Date.now() > dueTime(s)) shootLate[String(s.SessionID)] = dueTime(s);
+  });
+  d.shootName = shootName; d.shootLate = shootLate;
+  var st2 = [], ss2 = [];
+  items.rows.forEach(function (it) {
+    if (!it.ItemID) return;
+    var k = norm(it.ItemID);
+    if (sum.seen[k]) return;
+    if (it.Status === 'Out') { d.onShoot.push(k); return; }
+    if (it.Status === 'Missing') { d.stillMissing.push(k); return; }
+    // out of service gear is often at a repair shop: list it, do not mark it missing
+    if (it.Condition === 'Out of service') { d.oos.push(k); return; }
+    d.newMissing.push(k);
+    st2.push({ row: it, val: 'Missing' }); ss2.push({ row: it, val: id });
+  });
+  setColumn(items, 'Status', st2); setColumn(items, 'Session', ss2);
+  setCell(t, c, 'Status', 'Done'); setCell(t, c, 'DoneAt', new Date()); setCell(t, c, 'DoneBy', me.email);
+  if (!c.StartedAt) setCell(t, c, 'StartedAt', new Date());
+  var seenK = Object.keys(sum.seen);
+  var counts = {
+    total: items.rows.filter(function (r) { return r.ItemID; }).length, seen: seenK.length, onShoot: d.onShoot.length,
+    notFound: d.newMissing.length, stillMissing: d.stillMissing.length, found: Object.keys(sum.found).length, oos: d.oos.length, backin: Object.keys(sum.backin).length,
+    problems: seenK.filter(function (k) { return sum.seen[k].problem; }).length, typed: seenK.filter(function (k) { return sum.seen[k].typed; }).length
+  };
+  setCell(t, c, 'Counts', JSON.stringify(counts));
+  var url = makeCheckReport(c, items, d, counts);
+  setCell(t, c, 'ReportUrl', url);
+  return { reportUrl: url, counts: counts };
+}
+
+function saveCheckTo(me, b) {
+  if (!me.isAdmin) return { ok: false, error: 'Only Chamath can change who gets the report.' };
+  var list = (b.emails || []).map(function (x) { return String(x).trim().toLowerCase(); })
+    .filter(function (x, i, a) { return /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(x) && a.indexOf(x) === i; });
+  if (!list.length) return { ok: false, error: 'Keep at least one email.' };
+  P().setProperty('CHECK_TO', list.join(','));
+  return {};
+}
+
+/* ---------- check emails */
+function checkPeopleTo(c) { return testMode() ? ADMIN_EMAIL : emailsOf(c.People).join(','); }
+function checkProgress(c) {
+  var items = table('Items'), scans = table('Scans'), id = String(c.CheckID);
+  var want = {}; want[id] = 1;
+  var seen = checkSummaries(want, scans)[id].seen, left = 0, total = 0, n = 0;
+  items.rows.forEach(function (it) {
+    if (!it.ItemID) return; total++;
+    if (seen[norm(it.ItemID)]) n++; else if (it.Status !== 'Out') left++;
+  });
+  return { seen: n, left: left, total: total };
+}
+function checkNote(T, html) {
+  return '<div style="background:' + T.card + ';border-radius:16px;padding:16px 18px;margin:0;font-size:14px;line-height:1.6;color:' + T.muted + '">' + html + '</div>';
+}
+function checkFoot(T, txt) { return '<div style="color:' + T.muted + ';opacity:.6;font-size:11px;margin:28px 4px 0">' + txt + '</div>'; }
+
+function sendCheckPlanned(c, me, was) {
+  var T = MAIL_DARK, ppl = emailsOf(c.People), d = dayLabel(c.Date), today = dateOnly(c.Date) === dateOnly(new Date());
+  var moved = was && was.date !== dateOnly(c.Date);
+  var meta = esc(namesOf(ppl)) + (ppl.length > 1 ? ' are' : ' is') + ' doing this week’s equipment check.' +
+    (moved ? '<br>Moved from ' + esc(dayLabel(new Date(was.date + 'T00:00:00'))) + '.' : (was ? '<br>The people doing it changed.' : ''));
+  var inner = mailHead(T, today ? 'EQUIPMENT CHECK · TODAY' : 'EQUIPMENT CHECK', T.violet, d, meta) +
+    checkNote(T, '<b style="color:' + T.text + '">How it works</b><br>Open the Equipment Tracker and tap <b style="color:' + T.text + '">Start check</b> on the Check tab. ' +
+      'Scan every item. Two phones can scan at the same time. Gear that is out on a shoot is counted already.<br><br>' +
+      '<b style="color:' + T.text + '">When you are done</b><br>Tap Finish, then Download report. Reply all to this email with the PDF attached.') +
+    checkFoot(T, 'Planned by ' + esc(nameOf(me.email)) + ' · EyeStudio Equipment Tracker');
+  var subject = (was ? 'Changed: ' : '') + 'Equipment check · ' + (today ? 'Today' : d) + ' · ' + namesOf(ppl);
+  var mail = { to: checkPeopleTo(c), subject: subject, htmlBody: mailShell(T, inner, namesOf(ppl) + ' on the equipment check, ' + d + '.'), name: 'EyeStudio Equipment Tracker', replyTo: ADMIN_EMAIL };
+  // the admin team is copied, so a reply all with the report reaches everyone
+  var cc = testMode() ? [] : checkTo().filter(function (e) { return ppl.indexOf(e) === -1; });
+  if (cc.length) mail.cc = cc.join(',');
+  MailApp.sendEmail(mail);
+}
+function sendCheckCancelled(c, me) {
+  var T = MAIL_DARK, inner = mailHead(T, 'EQUIPMENT CHECK · CANCELLED', T.muted, dayLabel(c.Date), 'The check planned for ' + esc(dayLabel(c.Date)) + ' is off. You will get a new email when the next one is planned.') +
+    checkFoot(T, 'Cancelled by ' + esc(nameOf(me.email)) + ' · EyeStudio Equipment Tracker');
+  MailApp.sendEmail({ to: checkPeopleTo(c), subject: 'Cancelled: equipment check · ' + dayLabel(c.Date), htmlBody: mailShell(T, inner), name: 'EyeStudio Equipment Tracker' });
+}
+function sendCheckToday(c) {
+  var T = MAIL_DARK, ppl = emailsOf(c.People);
+  var inner = mailHead(T, 'TODAY', T.violet, 'Equipment check', esc(namesOf(ppl)) + ', the equipment check is today.') +
+    checkNote(T, 'Open the Equipment Tracker and tap <b style="color:' + T.text + '">Start check</b> on the Check tab.') + checkFoot(T, 'EyeStudio Equipment Tracker');
+  MailApp.sendEmail({ to: checkPeopleTo(c), subject: 'Today: equipment check · ' + namesOf(ppl), htmlBody: mailShell(T, inner, 'The equipment check is today.'), name: 'EyeStudio Equipment Tracker' });
+}
+function sendCheckReminder(c) {
+  var T = MAIL_DARK, p = checkProgress(c), started = p.seen > 0;
+  var inner = mailHead(T, 'NOT FINISHED YET', T.yellow, 'Equipment check', esc(dayLabel(c.Date)) + ' · ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
+    (started ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started yet.')) +
+    checkNote(T, 'Open the Equipment Tracker and tap <b style="color:' + T.text + '">' + (started ? 'Continue check' : 'Start check') + '</b>. Everything scanned so far is saved.') + checkFoot(T, 'EyeStudio Equipment Tracker');
+  MailApp.sendEmail({ to: checkPeopleTo(c), subject: 'Not finished yet · equipment check · ' + (started ? p.left + ' to go' : 'not started'), htmlBody: mailShell(T, inner, started ? p.left + ' items still to check.' : 'The check has not started yet.'), name: 'EyeStudio Equipment Tracker' });
+}
+
+function sendCheckStuck(c) {
+  var T = MAIL_DARK, p = checkProgress(c);
+  var inner = mailHead(T, 'CHECK NOT FINISHED', T.red, 'Equipment check', esc(dayLabel(c.Date)) + ' \u00b7 ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
+    (p.seen ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started.') + ' Reminders to them have stopped.') +
+    checkNote(T, 'Finish it, move it to another day, or cancel it from the Check tab.') + checkFoot(T, 'EyeStudio Equipment Tracker');
+  MailApp.sendEmail({ to: ADMIN_EMAIL, subject: 'Equipment check from ' + dayLabel(c.Date) + ' is not finished', htmlBody: mailShell(T, inner, 'The check is three days late.'), name: 'EyeStudio Equipment Tracker' });
+}
+
+/** Hourly: morning email on the day (if it was planned on an earlier day), and a reminder from 6 pm each day until it is finished. */
+function checkReminders() {
+  if (!book().getSheetByName('Checks')) return;
+  var t = table('Checks'), now = new Date(), today = dateOnly(now), hour = Number(Utilities.formatDate(now, 'Asia/Dubai', 'HH'));
+  t.rows.forEach(function (c) {
+    if (!c.CheckID || c.Status === 'Done') return;
+    var d = dateOnly(c.Date);
+    if (!d || today < d) return;
+    if (today === d && hour >= 8 && !c.NotifiedAt) { sendCheckToday(c); setCell(t, c, 'NotifiedAt', now); }
+    var late = Math.round((new Date(today + 'T00:00:00') - new Date(d + 'T00:00:00')) / 864e5);
+    if (hour >= 18 && late <= 2 && dateOnly(c.ReminderSent) !== today) { sendCheckReminder(c); setCell(t, c, 'ReminderSent', now); }
+    // after three days of reminders, stop reminding them and tell the admin once
+    if (late >= 3 && hour >= 10 && !c.EscalatedAt) { sendCheckStuck(c); setCell(t, c, 'EscalatedAt', now); }
+  });
+}
+
+/** Rows with a colour per item: fn(k) returns { color, who, whoColor, note, noteColor } */
+function checkRows(T, m, list, fn, head) {
+  if (!list.length) return '';
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="' + T.card + '" style="background:' + T.card + ';border-radius:16px;border-collapse:separate">' +
+    list.map(function (k, i) {
+      var l = fn(k) || {}, h = head ? head(k, i) : '';
+      var top = i && !h ? 'border-top:1px solid ' + T.line + ';' : '';
+      return (h ? '<tr><td colspan="3" style="' + (i ? 'border-top:1px solid ' + T.line + ';' : '') + 'padding:' + (i ? 16 : 14) + 'px 16px 2px;font-size:11px;font-weight:bold;letter-spacing:.1em;color:' + T.muted + '">' + h + '</td></tr>' : '') +
+        '<tr><td valign="top" style="' + top + 'padding:11px 0 11px 16px;width:56px;white-space:nowrap;font-weight:bold;font-size:13px;line-height:1.45;color:' + (l.color || T.muted) + '">' + esc(k) + '</td>' +
+        '<td valign="top" style="' + top + 'padding:11px 8px;font-size:14px;line-height:1.45;color:' + T.text + '">' + esc((m[k] || {}).Name || 'Unknown item') +
+        (l.note ? '<div style="font-size:12px;margin-top:2px;color:' + (l.noteColor || T.muted) + '">' + l.note + '</div>' : '') + '</td>' +
+        '<td valign="top" align="right" style="' + top + 'padding:11px 16px 11px 0;white-space:nowrap;font-size:12px;line-height:1.7;color:' + (l.whoColor || T.muted) + '">' + esc(l.who || '') + '</td></tr>';
+    }).join('') + '</table>';
+}
+function problemHtml(T, p) {
+  var txt = String(p || '').replace(/\s*\(by [^)]*\)/, ''), url = '';
+  var mm = txt.match(/\s*Photo: (\S+)/);
+  if (mm) { url = mm[1]; txt = txt.replace(mm[0], ''); }
+  return esc(txt) + (url ? ' · <a href="' + esc(url) + '" style="color:' + T.red + '">Photo</a>' : '');
+}
+function sinceLabel(it) { return it && it.LastSeen instanceof Date ? 'Last seen ' + dayLabel(it.LastSeen) : 'Never scanned'; }
+
+function checkReportHtml(c, m, d, n, T, full) {
+  var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
+  var seenK = Object.keys(d.seen).sort(num);
+  var problems = seenK.filter(function (k) { return d.seen[k].problem; });
+  var typed = seenK.filter(function (k) { return d.seen[k].typed; });
+  var found = Object.keys(d.found).sort(num);
+  var checkers = seenK.map(function (k) { return d.seen[k].by; }).filter(function (e, i, a) { return e && a.indexOf(e) === i; });
+  var who = checkers.length ? checkers : emailsOf(c.People);
+  var done = Utilities.formatDate(c.DoneAt instanceof Date ? c.DoneAt : new Date(), 'Asia/Dubai', 'HH:mm');
+  var bad = n.notFound + n.stillMissing;
+  function tile(v, label, color) { return '<td width="25%" align="center" style="padding:18px 2px 16px"><div style="font-size:24px;line-height:1.1;font-weight:bold;color:' + color + '">' + v + '</div><div style="font-size:12px;margin-top:6px;color:' + T.muted + '">' + label + '</div></td>'; }
+  var inner = mailHead(T, bad ? 'EQUIPMENT CHECK · ' + bad + ' NOT FOUND' : 'EQUIPMENT CHECK · ALL ACCOUNTED FOR', bad ? T.red : T.violet, dayLabel(c.Date),
+    'Checked by ' + esc(namesOf(who)) + ' · finished ' + done + '<br>' + (n.seen + n.onShoot) + ' of ' + n.total + ' items accounted for') +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="' + T.card + '" style="background:' + T.card + ';border-radius:16px"><tr>' +
+    tile(n.seen, 'checked', T.violet) + tile(n.onShoot, 'on shoots', T.text) + tile(bad, 'not found', bad ? T.red : T.muted) + tile(problems.length, 'problems', problems.length ? T.red : T.muted) + '</tr></table>';
+  inner += mailTypedNote(T, typed);
+  if (d.newMissing.length) inner += mailSection(T, 'Not found', T.red, d.newMissing.length) +
+    checkRows(T, m, d.newMissing, function (k) { return { color: T.red, who: sinceLabel(m[k]) }; });
+  if (problems.length) inner += mailSection(T, 'Problems', T.red, problems.length) +
+    checkRows(T, m, problems, function (k) {
+      var again = d.prevSeen[k] && d.prevSeen[k].problem;
+      return { color: T.red, note: problemHtml(T, d.seen[k].problem) + (again ? ' · also on ' + esc(dayLabel(d.prev.Date)) : ''), noteColor: T.red, who: first_(nameOf(d.seen[k].by)) };
+    });
+  if (found.length) inner += mailSection(T, 'Found again', T.green, found.length) +
+    checkRows(T, m, found, function (k) { return { color: T.green, who: first_(nameOf(d.seen[k].by)), note: 'Was missing, now back in' }; });
+  var backin = Object.keys(d.backin || {}).sort(num);
+  if (backin.length) inner += mailSection(T, 'Here, but marked out on a shoot', T.yellow, backin.length) +
+    checkRows(T, m, backin, function (k) { return { color: T.yellow, who: first_(nameOf(d.seen[k].by)), note: 'Was on ' + esc(d.shootName[d.backin[k]] || 'a shoot') + '. Now checked back in' }; });
+  if (d.oos.length) inner += mailSection(T, 'Out of service, not scanned', null, d.oos.length) +
+    checkRows(T, m, d.oos.sort(num), function (k) { return { color: T.muted, note: 'Not marked missing. It may be at a repair shop' }; });
+  if (d.stillMissing.length) inner += mailSection(T, 'Still missing from before', T.red, d.stillMissing.length) +
+    checkRows(T, m, d.stillMissing.sort(num), function (k) { var it = m[k] || {}, nm = d.shootName[String(it.Session)]; return { color: T.red, who: sinceLabel(it), note: nm ? 'Last on ' + esc(nm) : '' }; });
+  if (!full) {
+    if (d.onShoot.length) inner += mailSection(T, 'On shoots', null, d.onShoot.length) + checkNote(T, shootLines(T, m, d));
+    inner += '<div style="background:' + T.card + ';border-radius:16px;padding:14px 16px;margin:28px 0 0;font-size:14px;line-height:1.5;color:' + T.muted + '"><b style="color:' + T.violet + '">' + n.seen + ' checked.</b> The full list, laid out like the printed sheet, is in the attached PDF.</div>';
+  } else {
+    // the whole list by type, like the paper sheet
+    var groups = {};
+    Object.keys(m).forEach(function (k) { var cat = m[k].Category || 'Miscellaneous'; if (CAT_ORDER.indexOf(cat) === -1) cat = 'Miscellaneous'; (groups[cat] = groups[cat] || []).push(k); });
+    var ordered = [], headAt = {};
+    CAT_ORDER.forEach(function (cat) {
+      if (!groups[cat]) return;
+      var list = groups[cat].sort(num);
+      headAt[ordered.length] = esc((CAT_NAMES[cat] || cat).toUpperCase()) + ' · ' + list.length;
+      ordered = ordered.concat(list);
+    });
+    inner += mailSection(T, 'Every item', null, ordered.length) + checkRows(T, m, ordered, function (k) {
+      var s = d.seen[k], it = m[k] || {};
+      if (s) return { color: s.problem ? T.red : T.violet, who: '✓ ' + first_(nameOf(s.by)), whoColor: s.typed ? T.yellow : T.violet, note: s.problem ? problemHtml(T, s.problem) : (s.typed ? 'Typed in · ' + esc(s.typed) : ''), noteColor: s.problem ? T.red : T.yellow };
+      if (d.onShoot.indexOf(k) > -1) return { color: T.text, who: 'On a shoot', note: esc(d.shootName[String(it.Session)] || '') + (d.shootLate[String(it.Session)] ? ' \u00b7 overdue' : ''), noteColor: d.shootLate[String(it.Session)] ? T.red : T.muted };
+      if (d.oos.indexOf(k) > -1) return { color: T.muted, who: 'Out of service', note: 'Not scanned' };
+      return { color: T.red, who: 'Not found', whoColor: T.red, note: d.stillMissing.indexOf(k) > -1 ? 'Missing from before' : '' };
+    }, function (k, i) { return headAt[i] || ''; });
+  }
+  inner += checkFoot(T, 'EyeStudio Equipment Tracker · Check ' + esc(c.CheckID));
+  return mailShell(T, inner, (bad ? bad + ' not found' : 'All accounted for') + '. ' + n.seen + ' checked, ' + n.onShoot + ' on shoots' + (problems.length ? ', ' + problems.length + ' with problems' : '') + '.');
+}
+function shootLines(T, m, d) {
+  var by = {};
+  var late = {};
+  d.onShoot.forEach(function (k) { var sid = String((m[k] || {}).Session), nm = d.shootName[sid] || 'A shoot'; by[nm] = (by[nm] || 0) + 1; if (d.shootLate[sid]) late[nm] = d.shootLate[sid]; });
+  return Object.keys(by).map(function (nm) {
+    return '<b style="color:' + T.text + '">' + esc(nm) + '</b> \u00b7 ' + by[nm] + (by[nm] === 1 ? ' item' : ' items') +
+      (late[nm] ? ' <span style="color:' + T.red + '">\u00b7 overdue since ' + esc(dayLabel(new Date(late[nm]))) + '</span>' : '');
+  }).join('<br>') + '<br><span style="font-size:12px">Counted as accounted for. They get checked back on the shoot.</span>';
+}
+
+/** The report is a PDF the people download in the app and send by replying to the check email. Nothing is emailed here. */
+function makeCheckReport(c, items, d, n) {
+  var m = itemMap(items), T = MAIL_DARK;
+  var pdf = Utilities.newBlob(checkReportHtml(c, m, d, n, T, true), 'text/html', 'check.html').getAs('application/pdf')
+    .setName('Equipment check ' + dateOnly(c.Date) + '.pdf');
+  return DriveApp.getFolderById(prop('REPORTS_FOLDER')).createFile(pdf).getUrl();
+}
+
+/** Sends the finished report back to the phone, so it downloads without needing Drive access. */
+function checkReport(me, b) {
+  var c = findCheck(checkTable(), b.checkId);
+  if (c.Status !== 'Done') return { ok: false, error: 'Finish the check first.' };
+  var id = String(c.ReportUrl || '').match(/\/d\/([\w-]+)/);
+  if (!id) return { ok: false, error: 'The report is still being made. Try again in a minute.' };
+  var blob = DriveApp.getFileById(id[1]).getBlob();
+  return { name: 'Equipment check ' + dateOnly(c.Date) + '.pdf', data: Utilities.base64Encode(blob.getBytes()) };
 }

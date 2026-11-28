@@ -68,8 +68,14 @@
   function daysSince(iso) { return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 864e5)); }
   function todayIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+  var WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function dayName(iso) { if (!iso) return ''; var d = new Date(iso + 'T00:00:00'); return WD[d.getDay()] + ' ' + d.getDate() + ' ' + MO[d.getMonth()]; }
+  function andList(arr) { return arr.length < 2 ? arr.join('') : arr.slice(0, -1).join(', ') + ' and ' + arr[arr.length - 1]; }
+  function namesList(emails) { return andList((emails || []).map(whoShort)); }
 
   var IC = {
+    down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    clip: '<rect x="5" y="4" width="14" height="17" rx="3"/><path d="M9 4.5V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="m9 13 2 2 4-4"/>',
     scan: '<path d="M3 8V6a3 3 0 0 1 3-3h2"/><path d="M16 3h2a3 3 0 0 1 3 3v2"/><path d="M21 16v2a3 3 0 0 1-3 3h-2"/><path d="M8 21H6a3 3 0 0 1-3-3v-2"/><path d="M7 12h10"/>',
     plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
     more: '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
@@ -149,7 +155,7 @@
   function positionToast() {
     var wrap = $('#toast');
     var cam = $('.cam');
-    if (cam && (S.view === 'pack' || S.view === 'check')) {
+    if (cam && (S.view === 'pack' || S.view === 'check' || S.view === 'audit')) {
       var r = cam.getBoundingClientRect();
       wrap.style.top = Math.max(0, r.bottom - 92) + 'px'; wrap.style.bottom = 'auto';
     } else {
@@ -218,6 +224,7 @@
 
   function handleResult(op, j) {
     if (!j.ok) {
+      if (op.type === 'finishCheck' && S.sheet && S.sheet.type === 'auditdone') { S.sheet = null; renderSheet(); }
       toast({ title: 'Could not save that', sub: j.error || 'Try again.', kind: 'red', ms: 6000 });
       feedback('bad');
       return;
@@ -232,6 +239,16 @@
       } else if (r === 'oos') { toast({ title: j.label + ' is out of service', sub: 'Not added. Ask Chamath if you need it', kind: 'warn' }); feedback('warn'); }
       else if (r === 'unknown') { toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); feedback('bad'); }
       else if (r === 'found') { toast({ title: j.label + ' found', sub: 'It was missing. Chamath gets a note' }); }
+    }
+    if (op.type === 'checkScan') {
+      if (j.result === 'closed') toast({ title: 'This check is already finished', kind: 'grey' });
+      else if (j.result === 'late') toast({ title: j.item + ' cleared', sub: 'Scanned after the check finished, so it is no longer missing', kind: 'ok' });
+      else if (j.result === 'unknown') { toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); feedback('bad'); }
+    }
+    if (op.type === 'finishCheck') {
+      var fs = S.sheet && S.sheet.type === 'auditdone' && S.sheet.cid === op.body.checkId ? S.sheet : null;
+      if (fs) { fs.ready = true; renderSheet(); }
+      else toast({ title: 'Check finished', sub: 'Download the report from the Check tab', kind: 'ok' });
     }
     if (op.type === 'close' && j.reportUrl) {
       toast({ title: 'Report sent to Chamath', sub: 'Saved in History', kind: 'ok' });
@@ -297,8 +314,64 @@
         break;
       }
       case 'deleteKit': m.kits = (m.kits || []).filter(function (x) { return x.id !== b.id; }); break;
+      case 'planCheck': {
+        m.checks = m.checks || [];
+        var pc = chk(m, b.id) || m.checks.filter(function (x) { return x.status !== 'Done'; })[0];
+        if (!pc) { pc = { id: b.id, status: 'Planned', seen: {}, createdBy: op.by, counts: {} }; m.checks.unshift(pc); }
+        pc.date = b.date; pc.people = (b.people || []).slice();
+        break;
+      }
+      case 'cancelCheck': m.checks = (m.checks || []).filter(function (x) { return x.id !== b.checkId; }); break;
+      case 'checkScan': {
+        var sc = chk(m, b.checkId); if (!sc || !it || sc.status === 'Done' || sc.seen[it.id]) break;
+        sc.status = 'Open'; sc.seen[it.id] = { by: op.by, at: op.at, typed: b.typed ? b.reason : '', problem: '' };
+        if (it.status === 'Missing') { it.status = 'In'; it.session = ''; }
+        else if (it.status === 'Out') { var os = sess(m, it.session); if (!os || os.phase !== 'Packing') { it.status = 'In'; it.session = ''; } }
+        if (b.typed) { if (/sticker/i.test(b.reason || '')) it.reprint = true; } else it.reprint = false;
+        break;
+      }
+      case 'checkProblem': {
+        var pk = chk(m, b.checkId), pcode = norm(b.itemId);
+        if (pk && pk.seen[pcode]) pk.seen[pcode].problem = [b.kind !== 'Something else' ? b.kind : '', b.note || ''].filter(String).join(': ') || 'Problem';
+        if (it && b.kind === 'Broken') it.cond = 'Damaged';
+        break;
+      }
+      case 'finishCheck': {
+        var fc = chk(m, b.checkId); if (!fc || fc.status === 'Done') break;
+        var fa = auditCounts(m, fc);
+        fc.status = 'Done'; fc.doneAt = op.at; fc.doneBy = op.by;
+        fc.counts = { total: fa.total, seen: fa.seen, onShoot: fa.onShoot.length, notFound: fa.todo.filter(function (k) { return (item(m, k) || {}).status !== 'Missing'; }).length,
+          stillMissing: fa.todo.filter(function (k) { return (item(m, k) || {}).status === 'Missing'; }).length, problems: fa.problems };
+        fa.todo.forEach(function (k) { var x = item(m, k); if (x && x.status === 'In' && x.cond !== 'Out of service') { x.status = 'Missing'; x.session = fc.id; } });
+        break;
+      }
+      case 'saveCheckTo': m.checkTo = (b.emails || []).slice(); break;
     }
   }
+
+  /* ------------------------------------------------------------ weekly equipment check */
+  function chk(m, id) { return ((m && m.checks) || []).filter(function (c) { return c.id === id; })[0]; }
+  function checksAll() { return (S.model && S.model.checks) || []; }
+  function activeCheck() { return checksAll().filter(function (c) { return c.status !== 'Done'; })[0] || null; }
+  /** todo: not checked and not out on a shoot. Gear on a shoot counts as accounted for. */
+  function auditCounts(m, c) {
+    var seen = (c && c.seen) || {}, todo = [], onShoot = [], n = 0, probs = 0;
+    (m.items || []).forEach(function (i) {
+      if (seen[i.id]) { n++; if (seen[i.id].problem) probs++; }
+      else if (i.status === 'Out') onShoot.push(i.id);
+      else todo.push(i.id);
+    });
+    return { total: (m.items || []).length, seen: n, onShoot: onShoot, todo: todo, problems: probs };
+  }
+  function problemText(p) { return String(p || '').replace(/\s*\(by [^)]*\)/, '').replace(/\s*Photo: \S+/, ''); }
+  function lastOnLabel(i) {
+    var s = i.session ? sess(S.model, i.session) : null; if (s) return 'Last on ' + s.name;
+    var c = i.session ? chk(S.model, i.session) : null; if (c) return 'Not found in the ' + fmtDate(c.date) + ' check';
+    return '';
+  }
+  function checkTo() { return (S.model && S.model.checkTo && S.model.checkTo.length) ? S.model.checkTo : ['chamath@eyestudio.ae']; }
+  function reportGoesTo() { return S.model.testMode ? 'you, test mode' : andList(checkTo().map(function (e) { var p = (S.model.people || []).filter(function (x) { return x.email === e; })[0]; return p ? first(p.name) : e; })); }
+  var PROBLEM_KINDS = ['Broken', 'Locked', 'Something else'];
 
   function localScan(mode, s, code) {
     var it = item(S.model, code);
@@ -326,7 +399,25 @@
     return norm(t);
   }
 
+  function onAuditScan(raw) {
+    var c = activeCheck(); if (!c || !S.model) return;
+    var code = codeFromQr(raw), it = item(S.model, code);
+    S.lastScanAt = Date.now(); hideHint();
+    if (!it) { feedback('bad'); toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); return; }
+    if (c.seen[code]) {
+      if (Cam.recent[code] && Date.now() - Cam.recent[code] < 15000) return;
+      feedback('warn');
+      toast({ title: 'Already checked', sub: code + ' ' + it.name + ' \u00b7 by ' + whoShort(c.seen[code].by), kind: 'grey', ms: 3000, action: c.seen[code].problem ? null : { label: 'Problem?', color: 'var(--red)', fn: function () { openProblem(c.id, code); } } });
+      return;
+    }
+    feedback('detect'); flashFrame(); flashCam();
+    var o = it.status === 'Out' ? sess(S.model, it.session) : null;
+    S.sheet = { type: 'confirm', mode: 'audit', code: code, cid: c.id, result: it.status === 'Missing' ? 'found' : it.status !== 'Out' ? 'seen' : (o && o.phase === 'Packing' ? 'onshoot' : 'backin'), otherName: o ? o.name : '' };
+    renderSheet();
+  }
+
   function onScan(raw) {
+    if (S.view === 'audit') return onAuditScan(raw);
     var s = currentSession();
     if (!s || !S.model) return;
     var code = codeFromQr(raw);
@@ -352,11 +443,22 @@
   }
 
   function saveTyped() {
-    var t = S.sheet, s = currentSession(); if (!t || !s) return;
+    var t = S.sheet; if (!t) return;
     t.code = norm(($('#tid') || {}).value || t.code);
     var fail = function (msg) { t.err = msg; renderSheet(); feedback('bad'); };
     if (!t.code) return fail('Type the ID from the item or the list.');
     if (!t.reason) return fail('Pick a reason first.');
+    if (S.view === 'audit') {
+      var ck = activeCheck(), ti = item(S.model, t.code); if (!ck) return;
+      if (!ti) return fail('No item with the ID ' + t.code + '. Check the Items tab.');
+      if (ck.seen[t.code]) return fail(t.code + ' is already checked.');
+      haptic(); feedback('good');
+      enqueue({ type: 'checkScan', body: { checkId: ck.id, itemId: t.code, clientId: uid(), typed: true, reason: t.reason } });
+      S.sheet = null; renderSheet();
+      toast({ title: t.code + ' typed in', sub: ti.name + (/sticker/i.test(t.reason) ? ' \u00b7 on the reprint list' : ''), kind: 'warn', ms: 3000 });
+      renderScanPanel(); return;
+    }
+    var s = currentSession(); if (!s) return;
     var mode = S.view === 'pack' ? 'pack' : 'check';
     var r = localScan(mode, s, t.code);
     if (r.result === 'unknown') return fail('No item with the ID ' + t.code + '. Check the Items tab.');
@@ -372,6 +474,16 @@
 
   function confirmScan(action) {
     var c = S.sheet; if (!c || c.type !== 'confirm') return;
+    if (c.mode === 'audit') {
+      var ai = item(S.model, c.code) || {};
+      haptic(); feedback('good');
+      S.sheet = null; renderSheet();
+      Cam.seen[c.code] = Date.now(); Cam.recent[c.code] = Date.now();
+      enqueue({ type: 'checkScan', body: { checkId: c.cid, itemId: c.code, clientId: uid() } });
+      if (action === 'damaged') openProblem(c.cid, c.code);
+      else toast({ title: c.code + ' checked', sub: c.result === 'found' ? 'It was missing. Now back in' : c.result === 'backin' ? 'Checked back in from ' + (c.otherName || 'the shoot') : ai.name, ms: 1800 });
+      S.lastScanAt = Date.now(); renderScanPanel(); return;
+    }
     var s = sess(S.model, c.sid); if (!s) return;
     var it = item(S.model, c.code) || {};
     haptic(); feedback('good');
@@ -528,14 +640,15 @@
     var a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return;
     if (S.view === 'new' && S.form && $('#nm')) { S.form.name = $('#nm').value; S.form.shootDate = $('#dt').value; }
+    if (S.view === 'checkplan' && S.checkForm && $('#cd')) S.checkForm.date = $('#cd').value;
     render(true);
   }
   function render(keepSheet) {
     app = app || $('#app');
-    document.body.dataset.mode = (S.view === 'check' || S.view === 'allback') ? 'check' : 'pack';
+    document.body.dataset.mode = (S.view === 'check' || S.view === 'allback' || S.view === 'audit') ? 'check' : 'pack';
     if (!S.token || !S.me) { stopCamera(); app.innerHTML = renderSignin(); bindSignin(); renderSheet(); return; }
     if (!S.model) { app.innerHTML = '<div class="view" style="display:flex;align-items:center;justify-content:center"><div class="spinner"></div></div>'; return; }
-    if (S.view === 'pack' || S.view === 'check') { renderScanner(); if (keepSheet !== true) renderSheet(); positionToast(); return; }
+    if (S.view === 'pack' || S.view === 'check' || S.view === 'audit') { renderScanner(); if (keepSheet !== true) renderSheet(); positionToast(); return; }
     stopCamera();
     var html = '';
     if (S.view === 'home') html = renderTabs();
@@ -543,6 +656,7 @@
     else if (S.view === 'session') html = renderSession();
     else if (S.view === 'allback') html = renderAllBack();
     else if (S.view === 'kit') html = renderKitEdit();
+    else if (S.view === 'checkplan') html = renderCheckPlan();
     app.innerHTML = html;
     if (keepSheet !== true || !S.sheet) renderSheet();
     positionToast();
@@ -635,9 +749,11 @@
 
   /* ---------- tabs */
   function tabbar() {
-    var tabs = [['home', 'sessions', 'Shoots'], ['out', 'out', 'Out now'], ['items', 'items', 'Items'], ['history', 'history', 'History']];
+    var tabs = [['home', 'sessions', 'Shoots'], ['check', 'clip', 'Check'], ['items', 'items', 'Items'], ['history', 'history', 'History']];
+    var ck = activeCheck(), due = ck && (ck.status === 'Open' || ck.date <= todayIso());
     return '<div class="fade-bottom"></div><nav class="tabbar glass" aria-label="Main">' + tabs.map(function (t) {
-      return '<button class="press' + (S.tab === t[0] ? ' on" aria-current="page' : '') + '" data-act="tab" data-tab="' + t[0] + '">' + ic(t[1], 23) + t[2] + '</button>';
+      var dot = t[0] === 'check' && due && S.tab !== 'check' ? '<i class="tabdot" aria-hidden="true"></i>' : '', on = S.tab === t[0] || (t[0] === 'home' && S.tab === 'out');
+      return '<button class="press' + (on ? ' on" aria-current="page' : '') + '" data-act="tab" data-tab="' + t[0] + '" aria-label="' + t[2] + (dot ? ', due' : '') + '">' + ic(t[1], 23) + (on ? '<span>' + t[2] + '</span>' : '') + dot + '</button>';
     }).join('') + '</nav><button class="fab press" data-act="new" aria-label="Start a new shoot">' + ic('plus', 30, 2.4) + '</button>';
   }
   function largeNav(title, sub, right) {
@@ -645,7 +761,7 @@
       '<h1 class="title" style="margin-top:6px">' + esc(title) + '</h1>' + (sub ? '<p class="muted" style="margin:4px 0 0">' + esc(sub) + '</p>' : '');
   }
   function renderTabs() {
-    var body = S.tab === 'out' ? renderOut() : S.tab === 'items' ? renderItems() : S.tab === 'history' ? renderHistory() : renderHome();
+    var body = S.tab === 'out' ? renderOut() : S.tab === 'check' ? renderCheckTab() : S.tab === 'items' ? renderItems() : S.tab === 'history' ? renderHistory() : renderHome();
     return '<div class="view">' + body + '</div>' + tabbar();
   }
 
@@ -657,7 +773,7 @@
     var hi = (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + ', ' + first(S.me.name);
     var right = '<span data-sync>' + syncChip() + '</span><button class="circ glass press" data-act="account" aria-label="Account" style="font-weight:700;color:var(--pack)">' + esc(S.me.name.charAt(0)) + '</button>';
     var h = largeNav('Shoots', hi, right) + '<div style="margin-top:16px">' + testBanner() +
-      '<div class="stats"><div class="stat"><b>' + act.length + '</b><span>Shoots open</span></div><div class="stat"><b>' + itemsOut + '</b><span>Items out</span></div>' +
+      '<div class="stats"><div class="stat"><b>' + act.length + '</b><span>Shoots open</span></div><button class="stat press" data-act="tab" data-tab="out" style="text-align:left;border:0;color:inherit;font:inherit"><b>' + itemsOut + '</b><span>Items out ' + ic('chev', 11, 2.6) + '</span></button>' +
       '<div class="stat' + (overdue ? ' red' : '') + '"><b>' + overdue + '</b><span>Overdue</span></div></div>';
     h += '<p class="sec">Active</p>';
     if (!act.length) {
@@ -669,7 +785,7 @@
     if (missing.length) {
       h += '<p class="sec" style="color:var(--red)">Missing · ' + missing.length + '</p><div class="group">' + missing.slice(0, 6).map(function (i) {
         var s = sess(m, i.session);
-        return '<div class="row"><span class="id">' + esc(i.id) + '</span><div class="grow"><p>' + esc(i.name) + '</p><p class="sub">' + (s ? 'Last on ' + esc(s.name) : 'Scan it anywhere to clear it') + '</p></div></div>';
+        return '<div class="row"><span class="id">' + esc(i.id) + '</span><div class="grow"><p>' + esc(i.name) + '</p><p class="sub">' + esc(lastOnLabel(i) || 'Scan it anywhere to clear it') + '</p></div></div>';
       }).join('') + '</div>';
     }
     return h + '</div>';
@@ -698,10 +814,23 @@
       '</div></div>' + (action ? '<span class="card-act ' + actKind + '">' + ic(actIcon, 20, 2.3) + '<span>' + action + '</span>' + ic('chev', 18, 2.4) + '</span>' : '') + '</button>';
   }
 
+  function checkCard(ck) {
+    var a = auditCounts(S.model, ck), today = todayIso(), due = ck.date <= today, open = ck.status === 'Open', mine = ck.people.indexOf(S.me.email) > -1;
+    var chipx = open ? chip('In progress', 'v') : ck.date === today ? chip('Today', 'v') : due ? chip('Not done yet', 'red') : chip(dayName(ck.date), 'grey');
+    var meta = namesList(ck.people) + (open ? ' \u00b7 ' + a.seen + ' checked, ' + a.todo.length + ' to go' : due ? '' : ' \u00b7 planned');
+    var pct = a.total ? Math.round((a.seen + a.onShoot.length) / a.total * 100) : 0;
+    var act = open || due || mine ? '<span class="card-act ret">' + ic('scan', 20, 2.3) + '<span>' + (open ? 'Continue check' : 'Start check') + '</span>' + ic('chev', 18, 2.4) + '</span>' : '';
+    return '<button class="card press" data-act="audit-open"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(ck.date) + '<div style="flex:1;min-width:0">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chipx + '<span class="muted small">' + plural(a.total, 'item') + '</span></div>' +
+      '<p style="margin:8px 0 0;font-size:17px;font-weight:650">Weekly equipment check</p><p class="muted small clamp1" style="margin:3px 0 0">' + esc(meta) + '</p>' +
+      (open ? '<div class="bar" style="margin-top:12px"><i style="width:' + pct + '%;background:var(--ret)"></i></div>' : '') + '</div></div>' + act + '</button>';
+  }
+
   function renderOut() {
     var m = S.model, act = activeSessions().filter(function (s) { return counts(s).packed - counts(s).back > 0; });
     var total = act.reduce(function (a, s) { var c = counts(s); return a + c.packed - c.back; }, 0);
-    var h = largeNav('Out now', plural(total, 'item') + ' across ' + plural(act.length, 'shoot'), '<span data-sync>' + syncChip() + '</span>') + '<div class="stack" style="margin-top:16px">';
+    var h = '<div class="topbar"><button class="circ glass press" data-act="tab" data-tab="home" aria-label="Back to Shoots">' + ic('back', 20) + '</button><span data-sync>' + syncChip() + '</span></div>' +
+      '<h1 class="title" style="margin-top:6px">Out now</h1><p class="muted" style="margin:4px 0 0">' + esc(plural(total, 'item') + ' across ' + plural(act.length, 'shoot')) + '</p><div class="stack" style="margin-top:16px">';
     if (!act.length) h += '<div class="empty"><b>Everything is in</b>Nothing is out on a shoot right now.</div>';
     act.forEach(function (s) {
       var c = counts(s), out = sortCodes(Object.keys(s.packed).filter(function (k) { return !s.back[k]; }));
@@ -714,13 +843,48 @@
     });
     var missing = m.items.filter(function (i) { return i.status === 'Missing'; });
     if (missing.length) h += '<p class="sec" style="color:var(--red)">Missing · ' + missing.length + '</p><div class="group">' + missing.map(function (i) {
-      var s = sess(m, i.session); return '<div class="row"><span class="id">' + esc(i.id) + '</span><div class="grow"><p>' + esc(i.name) + '</p><p class="sub">' + (s ? 'Last on ' + esc(s.name) : '') + '</p></div></div>';
+      return '<div class="row"><span class="id">' + esc(i.id) + '</span><div class="grow"><p>' + esc(i.name) + '</p><p class="sub">' + esc(lastOnLabel(i)) + '</p></div></div>';
     }).join('') + '</div>';
     return h + '</div>';
   }
 
   function itemsSeg() {
-    return '<div class="seg" style="margin:14px 0 0"><button class="' + (S.filters.itemsView !== 'kits' ? 'on' : '') + '" data-act="iview" data-v="items">Items</button><button class="' + (S.filters.itemsView === 'kits' ? 'on' : '') + '" data-act="iview" data-v="kits">Kits ' + ((S.model.kits || []).length || '') + '</button></div>';
+    var v = S.filters.itemsView || 'items';
+    return '<div class="seg" style="margin:14px 0 0"><button class="' + (v === 'items' ? 'on' : '') + '" data-act="iview" data-v="items">Items</button><button class="' + (v === 'kits' ? 'on' : '') + '" data-act="iview" data-v="kits">Kits ' + ((S.model.kits || []).length || '') + '</button>' +
+      '</div>';
+  }
+  function renderCheckTab() {
+    var ck = activeCheck(), admin = S.me.isAdmin;
+    var h = largeNav('Equipment check', 'Every item, scanned once a week', '<span data-sync>' + syncChip() + '</span>');
+    if (ck) {
+      h += '<div style="margin-top:14px">' + checkCard(ck) + '</div>';
+      if (admin) h += '<div class="group" style="margin-top:10px"><button class="row press" data-act="check-edit"><span style="flex:1">Change the day or people</span>' + ic('chev', 16) + '</button>' +
+        '<button class="row press" data-act="check-cancel" style="color:var(--red)"><span style="flex:1">Cancel this check</span></button></div>';
+    } else {
+      h += '<div class="empty" style="padding:36px 24px 20px"><b>No check planned</b>' + (admin ? 'Pick the day and who does it. They get an email.' : 'Chamath plans it and emails the people doing it.') + '</div>';
+      if (admin) h += '<button class="cta press" data-act="check-plan">' + ic('plus', 20, 2.4) + 'Plan a check</button>';
+    }
+    if (admin) {
+      var to = checkTo();
+      h += '<p class="sec">Admin team</p><div class="group">' + to.map(function (e) {
+        var p = (S.model.people || []).filter(function (x) { return x.email === e; })[0];
+        return '<div class="row"><div class="grow"><p class="clamp1">' + esc(p ? p.name : e) + '</p>' + (p ? '<p class="sub clamp1">' + esc(e) + '</p>' : '') + '</div>' +
+          (to.length > 1 ? '<button class="icon-btn press" data-act="to-drop" data-email="' + esc(e) + '" aria-label="Remove ' + esc(e) + '">' + ic('x', 18, 2.2) + '</button>' : '') + '</div>';
+      }).join('') + '<form class="row" data-form="to-add" style="gap:8px"><label class="sr" for="toadd">Add an email</label><input id="toadd" type="text" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Add an email" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:16px;color:var(--text)">' +
+        '<button class="pill press" type="submit" style="height:36px">Add</button></form></div>' +
+        '<p class="muted small" data-toerr style="margin:8px 4px 0">' + (S.model.testMode ? 'Test mode: the check email only goes to you for now.' : 'Copied on the check email, so they get the report when the people reply all.') + '</p>';
+    }
+    var past = checksAll().filter(function (c) { return c.status === 'Done'; });
+    if (past.length) {
+      h += '<p class="sec">Past checks</p><div class="stack">' + past.map(function (c) {
+        var n = c.counts || {}, bad = (n.notFound || 0) + (n.stillMissing || 0);
+        var chips = (bad ? chip(bad + ' not found', 'red') : chip('All accounted for', 'ok')) + (n.problems ? chip(plural(n.problems, 'problem'), 'red') : '') + chip((n.seen || 0) + ' checked', 'grey');
+        return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="margin:0;font-size:16px;font-weight:650">' + esc(dayName(c.date)) + '</p><span class="muted small clamp1">' + esc(namesList(c.people)) + '</span></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + chips + '</div>' +
+          (c.reportUrl ? '<button class="pill press" style="margin-top:14px;width:100%;justify-content:center;height:44px" data-act="check-pdf" data-id="' + esc(c.id) + '">' + ic('down', 16, 2.4) + 'Download report</button>' : '<button class="pill" style="margin-top:14px;width:100%;justify-content:center" disabled>Making the report</button>') + '</div>';
+      }).join('') + '</div>';
+    }
+    return h;
   }
   function renderKits() {
     var kits = S.model.kits || [];
@@ -765,7 +929,7 @@
         var st = i.reprint && f.items === 'reprint' ? chip('Reprint', 'y') : i.cond === 'Out of service' ? chip('Out of service', 'grey') : i.status === 'Out' ? chip('Out', 'y') : i.status === 'Missing' ? chip('Missing', 'red') : i.cond === 'Damaged' ? chip('Damaged', 'red') : chip('In', 'grey');
         var s = i.session ? sess(m, i.session) : null;
         return '<div class="row"><span class="id">' + esc(i.id) + '</span><div class="grow"><p' + (i.cond === 'Out of service' ? ' style="color:#8A8D99"' : '') + '>' + esc(i.name) + '</p>' +
-          (s && i.status !== 'In' ? '<p class="sub">' + esc(s.name) + '</p>' : '') + '</div>' + st + '</div>';
+          (i.status !== 'In' && (s || lastOnLabel(i)) ? '<p class="sub">' + esc(s ? s.name : lastOnLabel(i)) + '</p>' : '') + '</div>' + st + '</div>';
       }).join('') + '</div>';
     });
     return h;
@@ -831,6 +995,28 @@
     return h;
   }
   function keepKitName() { var n = $('#kn'); if (n && S.kitForm) S.kitForm.name = n.value; }
+
+  /* ---------- plan the weekly check */
+  function openCheckPlan() {
+    var ck = activeCheck();
+    S.checkForm = { id: ck ? ck.id : 'W' + todayIso().slice(2).replace(/-/g, '') + '-' + uid().slice(-4).toUpperCase(), isNew: !ck,
+      date: ck ? ck.date : todayIso(), people: ck ? ck.people.slice() : [], err: '' };
+    go('checkplan');
+  }
+  function renderCheckPlan() {
+    var f = S.checkForm; if (!f) { S.view = 'home'; return renderTabs(); }
+    var h = '<div class="view glow"><div class="topbar"><button class="circ glass press" data-act="back" aria-label="Cancel">' + ic('x', 20) + '</button><span class="ttl">' + (f.isNew ? 'Plan a check' : 'Change the check') + '</span><span style="width:44px"></span></div>' +
+      '<div class="group" style="margin-top:14px"><label class="form-row" for="cd"><span class="muted" style="flex:1">Day</span><input id="cd" type="date" value="' + esc(f.date) + '" style="flex:none;width:auto"></label></div>' +
+      '<p class="muted small" style="margin:8px 4px 0">Not sure yet? Pick a day anyway. You can move it later and everyone gets told.</p>' +
+      '<p class="sec">Who is doing it</p><div style="display:flex;flex-wrap:wrap;gap:8px">' + S.model.people.map(function (p) {
+        var on = f.people.indexOf(p.email) > -1;
+        return '<button class="pill press' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-act="cp-person" data-email="' + esc(p.email) + '">' + (on ? ic('check', 16, 2.4) : '') + esc(first(p.name)) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action" style="flex-direction:column">' +
+      '<p class="muted small" style="text-align:center;margin:0">' + (S.model.testMode ? 'Test mode: the email only goes to you.' : 'They get an email now, one in the morning of the day, and a reminder at 6 pm if it is not finished.') + '</p>' +
+      '<button class="cta press" data-act="cp-save">' + (f.isNew ? 'Plan and email them' : 'Save and email them') + '</button></div>';
+    return h;
+  }
 
   /* ---------- new session */
   function renderNew() {
@@ -950,8 +1136,9 @@
   /* ---------- scanner (packing and checking back) */
   var mountedScanner = '';
   function renderScanner() {
-    var s = currentSession();
-    if (!s) { S.view = 'home'; render(); return; }
+    var audit = S.view === 'audit';
+    var s = audit ? activeCheck() : currentSession();
+    if (!s) { S.view = 'home'; S.tab = audit ? 'check' : 'home'; S.sheet = null; render(); if (audit) toast({ title: 'This check is finished', sub: 'The report went to the admin team', kind: 'grey' }); return; }
     var key = S.view + ':' + s.id;
     var pack = S.view === 'pack';
     if (mountedScanner !== key || !$('.scanner')) {
@@ -961,13 +1148,13 @@
         '<div class="frame" style="width:' + (pack ? 180 : 120) + 'px;height:' + (pack ? 180 : 120) + 'px;margin-top:calc(var(--sat) / 2 + ' + (pack ? 20 : 12) + 'px)"><i></i><i></i><i></i><i></i></div>' +
         '<div class="cam-msg" data-cammsg hidden></div>' +
         '<div class="cam-overlay" style="top:calc(var(--sat) + 8px)"><button class="circ glass press" data-act="leave" aria-label="Leave. Progress is saved">' + ic('x', 20) + '</button>' +
-        '<div class="mode glass"><span class="k">' + (pack ? 'PACKING' : 'CHECKING BACK') + '</span><span class="n">' + esc(s.name) + '</span></div>' +
+        '<div class="mode glass"><span class="k">' + (pack ? 'PACKING' : audit ? 'EQUIPMENT CHECK' : 'CHECKING BACK') + '</span><span class="n">' + esc(audit ? (s.date === todayIso() ? 'Today' : dayName(s.date)) : s.name) + '</span></div>' +
         '<button class="circ glass press" data-act="torch" aria-label="Flashlight" data-torch hidden>' + ic('flash', 20) + '</button><span class="circ" data-torch-gap></span></div>' +
         '<div class="cam-overlay" style="top:calc(var(--sat) + 64px);justify-content:center"><span class="live glass" data-live><i></i>Starting camera</span></div>' +
         '<div class="cam-overlay" style="top:calc(50% + var(--sat) / 2 - ' + (pack ? 2 : 0) + 'px)"><button class="zoom-btn glass press" data-act="zoom" aria-label="Zoom in for small stickers">2x</button>' +
         '</div></div>' +
         '<div class="panel"><div class="grab"></div><div class="scroll" data-panel></div></div>' +
-        '<div class="scan-foot"><button class="type-link press" data-act="type-open">Can\u2019t scan? Type it</button><button class="foot-btn press" data-act="' + (pack ? 'done-packing' : 'finish') + '">' + (pack ? 'Done packing' : 'Finish') + ic('chev', 16, 2.4) + '</button></div>' +
+        '<div class="scan-foot"><button class="type-link press" data-act="type-open">Can\u2019t scan? Type it</button><button class="foot-btn press" data-act="' + (pack ? 'done-packing' : audit ? 'audit-finish' : 'finish') + '">' + (pack ? 'Done packing' : 'Finish') + ic('chev', 16, 2.4) + '</button></div>' +
         '<div class="cam-flash" data-camflash></div></div>';
       mountedScanner = key;
       startCamera();
@@ -977,8 +1164,9 @@
 
   function renderScanPanel() {
     var el = $('[data-panel]'); if (!el) return;
-    var s = currentSession(); if (!s) return;
     var zb = $('[data-act="zoom"]'); if (zb) zb.classList.toggle('on', S.zoom > 1);
+    if (S.view === 'audit') { el.innerHTML = auditPanel(); return; }
+    var s = currentSession(); if (!s) return;
     var h;
     if (S.view === 'pack') {
       var codes = Object.keys(s.packed), kit = kitCodes(s), todo = sortCodes(kit.filter(function (k) { return !s.packed[k]; }));
@@ -1019,6 +1207,30 @@
     var fc = $('[data-foot-count]');
     if (fc && false) { var cc = counts(s); fc.textContent = S.view === 'pack' ? plural(cc.packed, 'item') + ' packed' : cc.back + ' of ' + cc.packed + ' back'; }
     bindSwipes();
+  }
+
+  function auditPanel() {
+    var c = activeCheck(); if (!c) return '';
+    var a = auditCounts(S.model, c), pct = a.total ? Math.round((a.seen + a.onShoot.length) / a.total * 100) : 0;
+    var h = '<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px;gap:8px"><p style="margin:0"><span class="big">' + a.seen + '</span> <span class="muted" style="font-size:15px;font-weight:500">checked</span></p>' +
+      '<span data-sync>' + syncChip() + '</span>' + (a.todo.length ? '<span style="font-weight:650;color:var(--text)">' + a.todo.length + ' to go</span>' : '<span style="font-weight:650;color:var(--green)">All done</span>') + '</div>' +
+      '<div class="bar" style="height:8px;margin:10px 4px 0"><i style="width:' + pct + '%"></i></div>' +
+      (a.onShoot.length ? '<p class="muted small" style="margin:8px 4px 0">' + plural(a.onShoot.length, 'item') + ' out on shoots, counted already</p>' : '');
+    if (a.todo.length) {
+      h += groupByCat(a.todo).map(function (g) {
+        return '<p class="sec" style="margin-top:18px">' + esc(CAT_PLURAL[g.cat] || g.cat) + ' \u00b7 ' + g.codes.length + '</p><div class="group" style="background:var(--card2)">' + g.codes.map(function (k) {
+          var it = item(S.model, k) || {};
+          return '<div class="row"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0">' + esc(it.name) + '</span>' +
+            (it.status === 'Missing' ? chip('Missing', 'red') : it.cond === 'Out of service' ? chip('Out of service', 'grey') : '') + '</div>';
+        }).join('') + '</div>';
+      }).join('');
+    } else {
+      h += '<div class="empty" style="padding:24px 12px 8px"><b>Everything is accounted for</b>Tap Finish to send the report.</div>';
+    }
+    h += '<div class="group" style="margin-top:14px;background:var(--card2)"><button class="row press" data-act="audit-list" data-l="seen"><span style="flex:1">Checked</span><span class="muted">' + a.seen + '</span>' + ic('chev', 16) + '</button>' +
+      (a.problems ? '<button class="row press" data-act="audit-list" data-l="problems"><span style="flex:1;color:var(--red)">Problems</span><span class="muted">' + a.problems + '</span>' + ic('chev', 16) + '</button>' : '') +
+      (a.onShoot.length ? '<button class="row press" data-act="audit-list" data-l="shoot"><span style="flex:1">On shoots</span><span class="muted">' + a.onShoot.length + '</span>' + ic('chev', 16) + '</button>' : '') + '</div>';
+    return h;
   }
 
   function bindSwipes() {
@@ -1250,20 +1462,22 @@
     var s = currentSession(), h = '';
     if (sh.type === 'confirm') {
       var ci = item(S.model, sh.code) || {};
-      var pk = sh.mode === 'pack';
-      var lead = pk ? (sh.result === 'found' ? 'Found, it was missing' : 'Found') : (sh.result === 'back' ? 'Packed for this shoot' : (sh.otherName ? 'Extra, from ' + sh.otherName : 'Extra, not packed for this shoot'));
+      var pk = sh.mode === 'pack', au = sh.mode === 'audit';
+      var lead = au ? (sh.result === 'found' ? 'Found, it was missing' : sh.result === 'onshoot' ? 'Packed for ' + (sh.otherName || 'a shoot') : sh.result === 'backin' ? 'Marked out on ' + (sh.otherName || 'a shoot') + '. Checks it back in' : 'Not checked yet') :
+        pk ? (sh.result === 'found' ? 'Found, it was missing' : 'Found') : (sh.result === 'back' ? 'Packed for this shoot' : (sh.otherName ? 'Extra, from ' + sh.otherName : 'Extra, not packed for this shoot'));
       root.innerHTML = '<div class="confirm glass" role="dialog" aria-label="Confirm scanned item">' +
         '<div style="display:flex;align-items:center;gap:12px"><span class="cf-id">' + esc(sh.code) + '</span><div style="flex:1;min-width:0"><p class="cf-name">' + esc(ci.name || '') + '</p>' +
         '<p class="muted small" style="margin:2px 0 0">' + esc((CAT_PLURAL[ci.cat] ? ci.cat : (ci.cat || '')) + ' · ' + lead) + '</p></div>' +
         '<button class="circ press" style="background:rgba(255,255,255,.08)" data-act="confirm-skip" aria-label="Skip this item">' + ic('x', 18) + '</button></div>' +
         '<div style="display:flex;gap:10px;margin-top:14px">' +
-        (pk ? '<button class="cta press" data-act="confirm-add">' + ic('plus', 20, 2.4) + 'Add to this shoot</button>'
+        (au ? '<button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="confirm-damaged">Problem</button><button class="cta press" style="flex:1" data-act="confirm-add">' + ic('check', 20, 2.6) + 'Checked</button>' :
+          pk ? '<button class="cta press" data-act="confirm-add">' + ic('plus', 20, 2.4) + 'Add to this shoot</button>'
           : '<button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="confirm-damaged">Damaged</button><button class="cta press" style="flex:1" data-act="confirm-add">' + ic('check', 20, 2.6) + (sh.result === 'back' ? 'Back in' : 'Mark as extra') + '</button>') +
         '</div></div>';
       return;
     }
     if (sh.type === 'typein') {
-      var pk2 = S.view === 'pack';
+      var pk2 = S.view === 'pack', au2 = S.view === 'audit';
       var tit = sh.code ? item(S.model, sh.code) : null;
       h = sheetHead('Type the item ID') +
         '<p class="muted small" style="margin:8px 4px 0">Only when the sticker is lost or won\u2019t scan. It shows as typed in the report' + (pk2 ? '' : ', so the team can see it was not scanned') + '.</p>' +
@@ -1272,7 +1486,7 @@
         '<p class="sec" style="margin-top:14px">Why are you typing it?</p><div style="display:flex;flex-wrap:wrap;gap:8px">' +
         ['Sticker missing', 'Sticker damaged', 'Sticker won\u2019t scan'].map(function (r) { return '<button class="pill press' + (sh.reason === r ? ' on' : '') + '" data-act="type-reason" data-r="' + esc(r) + '">' + (sh.reason === r ? ic('check', 16, 2.4) : '') + esc(r) + '</button>'; }).join('') + '</div>' +
         '<p class="muted small" style="margin:10px 4px 0">It goes on the sticker reprint list.</p>' +
-        '<button class="cta press" style="margin-top:16px" data-act="type-save">' + (pk2 ? 'Add to this shoot' : 'Mark as back') + '</button>';
+        '<button class="cta press" style="margin-top:16px" data-act="type-save">' + (pk2 ? 'Add to this shoot' : au2 ? 'Mark as checked' : 'Mark as back') + '</button>';
       root.innerHTML = '<div class="scrim" data-act="close-sheet"></div><div class="sheet glass" role="dialog" aria-modal="true">' + h + '</div>';
       var tin = $('#tid');
       tin.oninput = function () {
@@ -1325,12 +1539,59 @@
         '<label class="pill press" style="margin-top:10px">' + ic('photo', 16) + (sh.photo ? 'Photo added' : 'Add a photo') + '<input type="file" accept="image/*" capture="environment" data-photo hidden></label>' +
         (sh.photo ? '<img src="' + sh.photo + '" alt="Damage photo" style="display:block;margin-top:10px;max-height:140px;border-radius:14px">' : '') +
         '<button class="cta red press" style="margin-top:20px" data-act="save-damaged">Mark damaged</button>';
+    } else if (sh.type === 'problem') {
+      var pi = item(S.model, sh.code) || {};
+      h = sheetHead('What is wrong?') + '<p style="margin:16px 4px 0;font-size:17px;font-weight:700">' + esc(sh.code + ' \u00b7 ' + (pi.name || '')) + '</p>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">' + PROBLEM_KINDS.map(function (k) {
+          return '<button class="pill press' + (sh.kind === k ? ' on' : '') + '" aria-pressed="' + (sh.kind === k) + '" data-act="problem-kind" data-k="' + esc(k) + '">' + (sh.kind === k ? ic('check', 16, 2.4) : '') + esc(k) + '</button>';
+        }).join('') + '</div>' +
+        (sh.kind === 'Broken' ? '<p class="muted small" style="margin:8px 4px 0">It shows as damaged in Items.</p>' : '') +
+        '<label for="dn" class="sec" style="display:block;margin-top:14px">Details (optional)</label>' +
+        '<textarea id="dn" class="note" rows="3" placeholder="' + (sh.kind === 'Locked' ? 'Which account or what code it needs' : 'Screen cracked, door will not close') + '">' + esc(sh.note || '') + '</textarea>' +
+        '<label class="pill press" style="margin-top:10px">' + ic('photo', 16) + (sh.photo ? 'Photo added' : 'Add a photo') + '<input type="file" accept="image/*" capture="environment" data-photo hidden></label>' +
+        (sh.photo ? '<img src="' + sh.photo + '" alt="Problem photo" style="display:block;margin-top:10px;max-height:140px;border-radius:14px">' : '') +
+        (sh.err ? '<p class="err">' + esc(sh.err) + '</p>' : '') +
+        '<button class="cta red press" style="margin-top:20px" data-act="save-problem">Save problem</button>';
+    } else if (sh.type === 'auditfinish') {
+      var fck = activeCheck(), fa = auditCounts(S.model, fck), todo = sortCodes(fa.todo);
+      var canFinish = S.me.isAdmin || fck.people.indexOf(S.me.email) > -1;
+      var willMiss = todo.filter(function (k) { var x = item(S.model, k) || {}; return x.status !== 'Missing' && x.cond !== 'Out of service'; }).length;
+      var finishBtn = function (primary) {
+        if (!canFinish) return '<p class="muted small" style="text-align:center;margin:14px 0 0">Only ' + esc(namesList(fck.people.concat(fck.people.indexOf('chamath@eyestudio.ae') > -1 ? [] : ['chamath@eyestudio.ae']))) + ' can finish this check. Your scans are saved.</p>';
+        return '<button class="' + (primary ? 'cta' : 'btn2') + ' press" style="margin-top:' + (primary ? 20 : 10) + 'px" data-act="audit-close">' + (willMiss > 20 ? 'Finish anyway, mark ' + willMiss + ' missing' : 'Finish and send report') + '</button>';
+      };
+      if (!todo.length) {
+        h = sheetHead('Finish the check') + '<div style="text-align:center;margin-top:10px"><span class="badge" style="background:rgba(var(--green-rgb),.16);color:var(--green)">' + ic('check', 30, 2.6) + '</span>' +
+          '<h2 class="h2" style="margin-top:14px">Everything accounted for</h2><p class="muted" style="margin:6px 0 0">' + fa.seen + ' checked \u00b7 ' + fa.onShoot.length + ' on shoots' + (fa.problems ? ' \u00b7 ' + plural(fa.problems, 'problem') : '') + '</p></div>' +
+          finishBtn(true);
+      } else {
+        h = sheetHead('Finish the check') + '<div style="text-align:center;margin-top:10px"><span class="badge" style="background:rgba(var(--red-rgb),.16);color:var(--red)">' + ic('warn', 28) + '</span>' +
+          '<h2 class="h2" style="margin-top:14px">' + plural(todo.length, 'item') + ' not checked yet</h2><p class="muted" style="margin:6px 0 0">Have one more look around.</p></div>' +
+          '<div class="group" style="margin-top:16px">' + todo.slice(0, 5).map(function (k) { var it = item(S.model, k) || {}; return '<div class="row"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0" class="clamp1">' + esc(it.name) + '</span></div>'; }).join('') +
+          (todo.length > 5 ? '<div class="row muted"><span style="flex:1">and ' + (todo.length - 5) + ' more</span></div>' : '') + '</div>' +
+          '<button class="cta press" style="margin-top:18px" data-act="audit-later">Save for now, finish later</button>' + finishBtn(false) +
+          (canFinish ? '<p class="muted small" style="text-align:center;margin:12px 0 0">Finishing marks anything not checked as missing, apart from out of service gear. Scan it any time to clear it.</p>' : '');
+      }
+      if (canFinish) h += '<p class="muted small" style="text-align:center;margin:12px 0 0">Next you download the report and reply all to the check email with it.</p>';
+    } else if (sh.type === 'auditdone') {
+      h = sheetHead('Check finished') + '<div style="text-align:center;margin-top:10px"><span class="badge" style="background:rgba(var(--green-rgb),.16);color:var(--green)">' + ic('check', 30, 2.6) + '</span>' +
+        '<h2 class="h2" style="margin-top:14px">' + esc(dayName(sh.date)) + '</h2><p class="muted" style="margin:6px 0 0">' + esc(sh.summary) + '</p></div>' +
+        '<div class="group" style="margin-top:18px"><div class="row"><span class="stepno">1</span><span style="flex:1">Download the report</span></div>' +
+        '<div class="row"><span class="stepno">2</span><span style="flex:1">Open the check email and reply all with the PDF attached</span></div></div>' +
+        (sh.ready ? '<button class="cta press" style="margin-top:18px" data-act="check-pdf" data-id="' + esc(sh.cid) + '">' + ic('down', 20, 2.4) + 'Download report</button>' :
+          '<button class="cta" style="margin-top:18px;opacity:.6" disabled>' + (S.online ? 'Making the report\u2026' : 'Waiting for signal to make the report') + '</button>') +
+        '<p class="muted small" style="text-align:center;margin:12px 0 0">You can also download it later from the Check tab.</p>';
+    } else if (sh.type === 'checkcancel') {
+      var cc0 = activeCheck();
+      h = sheetHead('Cancel this check?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(cc0 ? dayName(cc0.date) + ' \u00b7 ' + namesList(cc0.people) : '') + '. Anything scanned for it is cleared and they get an email that it is off.</p>' +
+        '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="check-cancel-yes">Cancel check</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep it</button>';
     } else if (sh.type === 'remove') {
       h = sheetHead('Remove item') + '<p style="margin:16px 4px 0;font-size:16px">Remove <b>' + esc(sh.label) + '</b> from this shoot?</p>' +
         '<button class="cta red press" style="margin-top:18px" data-act="remove" data-code="' + esc(sh.code) + '">Remove</button><button class="link press" data-act="close-sheet">Keep it</button>';
     } else if (sh.type === 'list') {
       h = sheetHead(sh.title) + '<div class="group" style="margin-top:12px">' + (sh.codes.length ? sh.codes.map(function (k) {
-        var it = item(S.model, k) || {}; return '<div class="row"><span class="id">' + esc(k) + '</span><div class="grow"><p>' + esc(it.name) + '</p>' + (sh.subs && sh.subs[k] ? '<p class="sub">' + esc(sh.subs[k]) + '</p>' : '') + '</div>' + (s && s.typed && s.typed[k] ? chip('Typed', 'y') : '') + (s && s.damaged[k] ? chip('Damaged', 'red') : '') + '</div>';
+        var it = item(S.model, k) || {}; var tags = sh.tags && sh.tags[k] ? sh.tags[k] : (s && S.view !== 'audit' ? (s.typed && s.typed[k] ? chip('Typed', 'y') : '') + (s.damaged[k] ? chip('Damaged', 'red') : '') : '');
+        return '<div class="row"' + (sh.tap ? ' data-act="' + sh.tap + '" data-code="' + esc(k) + '" role="button"' : '') + '><span class="id">' + esc(k) + '</span><div class="grow"><p>' + esc(it.name) + '</p>' + (sh.subs && sh.subs[k] ? '<p class="sub"' + (sh.subColor ? ' style="color:' + sh.subColor + '"' : '') + '>' + esc(sh.subs[k]) + '</p>' : '') + '</div>' + tags + '</div>';
       }).join('') : '<div class="empty">Nothing yet</div>') + '</div>';
     } else if (sh.type === 'menu') {
       var ss = s;
@@ -1355,6 +1616,7 @@
     var photo = $('[data-photo]', root);
     if (photo) photo.onchange = function () { readPhoto(photo.files[0]); };
   }
+  function openProblem(cid, code) { S.sheet = { type: 'problem', cid: cid, code: code, kind: '', note: '', photo: '', err: '' }; renderSheet(); }
   function openDamaged(sid, code) { S.sheet = { type: 'damaged', sid: sid, code: code, note: '', photo: '' }; renderSheet(); }
   function readPhoto(file) {
     if (!file) return;
@@ -1522,6 +1784,93 @@
       case 'menu': S.sheet = { type: 'menu' }; renderSheet(); break;
       case 'snooze': enqueue({ type: 'snooze', body: { sessionId: s.id } }); S.sheet = null; renderSheet(); toast({ title: 'Okay, we will remind you tomorrow', kind: 'grey' }); break;
       case 'ask-delete': S.sheet = { type: 'delete' }; renderSheet(); break;
+      /* weekly check */
+      case 'audit-open': {
+        var ao = activeCheck(); if (!ao) break;
+        go('audit', {}); break;
+      }
+      case 'audit-finish': S.sheet = { type: 'auditfinish' }; renderSheet(); break;
+      case 'audit-later':
+        S.sheet = null; S.stack = []; S.view = 'home'; S.tab = 'check'; render();
+        toast({ title: 'Saved', sub: 'Carry on from Check any time, on any phone', kind: 'grey' });
+        break;
+      case 'audit-close': {
+        var ac = activeCheck(); if (!ac) break;
+        var aa = auditCounts(S.model, ac), miss = aa.todo.filter(function (k) { var x = item(S.model, k) || {}; return x.cond !== 'Out of service'; }).length;
+        var summary = aa.seen + ' checked' + (miss ? ', ' + miss + ' not found' : ', nothing missing') + (aa.problems ? ', ' + plural(aa.problems, 'problem') : '');
+        enqueue({ type: 'finishCheck', body: { checkId: ac.id } });
+        S.stack = []; S.view = 'home'; S.tab = 'check'; render();
+        S.sheet = { type: 'auditdone', cid: ac.id, date: ac.date, summary: summary, ready: false }; renderSheet();
+        break;
+      }
+      case 'audit-list': {
+        var al = activeCheck(); if (!al) break;
+        var la = auditCounts(S.model, al), l = el.dataset.l, subs = {}, tags = {}, codes;
+        if (l === 'shoot') {
+          codes = sortCodes(la.onShoot);
+          codes.forEach(function (k) { var x = item(S.model, k) || {}, o = sess(S.model, x.session); subs[k] = o ? o.name : 'On a shoot'; });
+          S.sheet = { type: 'list', title: 'On shoots', codes: codes, subs: subs };
+        } else {
+          codes = sortCodes(Object.keys(al.seen).filter(function (k) { return l !== 'problems' || al.seen[k].problem; }));
+          codes.forEach(function (k) {
+            var x = al.seen[k];
+            subs[k] = l === 'problems' ? problemText(x.problem) : 'by ' + whoShort(x.by) + ' \u00b7 ' + ago(x.at);
+            tags[k] = l === 'problems' ? '' : (x.problem ? chip('Problem', 'red') : x.typed ? chip('Typed', 'y') : '');
+          });
+          S.sheet = { type: 'list', title: l === 'problems' ? 'Problems' : 'Checked', codes: codes, subs: subs, tags: tags, subColor: l === 'problems' ? 'var(--red)' : '', tap: 'audit-problem' };
+        }
+        renderSheet(); break;
+      }
+      case 'audit-problem': { var ap = activeCheck(); if (ap) openProblem(ap.id, el.dataset.code); break; }
+      case 'problem-kind': S.sheet.note = ($('#dn') || {}).value || ''; S.sheet.kind = el.dataset.k; S.sheet.err = ''; renderSheet(); break;
+      case 'save-problem': {
+        var ps = S.sheet; ps.note = (($('#dn') || {}).value || '').trim();
+        if (!ps.kind) { ps.err = 'Pick what is wrong.'; renderSheet(); feedback('bad'); break; }
+        enqueue({ type: 'checkProblem', body: { checkId: ps.cid, itemId: ps.code, kind: ps.kind, note: ps.note, photo: ps.photo || '' } });
+        S.sheet = null; renderSheet(); renderScanPanel();
+        toast({ title: ps.code + ' problem saved', sub: ps.kind + ' \u00b7 it goes in the report', kind: 'warn' });
+        break;
+      }
+      case 'check-plan': case 'check-edit': openCheckPlan(); break;
+      case 'check-pdf': {
+        var pb = el; if (pb.dataset.busy) break;
+        pb.dataset.busy = '1'; var was = pb.innerHTML; pb.textContent = 'Getting the report\u2026';
+        call('checkReport', { checkId: el.dataset.id }).then(function (j) {
+          pb.innerHTML = was; delete pb.dataset.busy;
+          if (!j.ok) { toast({ title: 'Could not get the report', sub: j.error || 'Try again.', kind: 'red' }); return; }
+          var bin = atob(j.data), arr = new Uint8Array(bin.length);
+          for (var bi = 0; bi < bin.length; bi++) arr[bi] = bin.charCodeAt(bi);
+          var url = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' }));
+          var a = document.createElement('a'); a.href = url; a.download = j.name; document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+          toast({ title: 'Report downloaded', sub: 'Reply all to the check email with it attached', kind: 'ok', ms: 4000 });
+        }).catch(function () { pb.innerHTML = was; delete pb.dataset.busy; toast({ title: 'No signal', sub: 'Try again when you are online', kind: 'red' }); });
+        break;
+      }
+      case 'cp-person': {
+        var cf = S.checkForm, ce = el.dataset.email, ci = cf.people.indexOf(ce);
+        cf.date = ($('#cd') || {}).value || cf.date;
+        if (ci > -1) cf.people.splice(ci, 1); else cf.people.push(ce);
+        cf.err = ''; var sc4 = $('.view').scrollTop; render(); $('.view').scrollTop = sc4; break;
+      }
+      case 'cp-save': {
+        var cs = S.checkForm; cs.date = ($('#cd') || {}).value || todayIso();
+        if (!cs.people.length) { cs.err = 'Pick who is doing the check.'; $('[data-err]').textContent = cs.err; feedback('bad'); break; }
+        enqueue({ type: 'planCheck', body: { id: cs.id, date: cs.date, people: cs.people.slice() } });
+        S.tab = 'check'; goBack();
+        toast({ title: cs.isNew ? 'Check planned' : 'Check updated', sub: (cs.date === todayIso() ? 'Today' : dayName(cs.date)) + ' \u00b7 email to ' + (S.model.testMode ? 'you (test mode)' : namesList(cs.people)), kind: 'ok' });
+        break;
+      }
+      case 'check-cancel': S.sheet = { type: 'checkcancel' }; renderSheet(); break;
+      case 'check-cancel-yes': {
+        var cx = activeCheck(); if (!cx) break;
+        enqueue({ type: 'cancelCheck', body: { checkId: cx.id } });
+        S.sheet = null; render(); toast({ title: 'Check cancelled', kind: 'grey' }); break;
+      }
+      case 'to-drop': {
+        var left = checkTo().filter(function (x) { return x !== el.dataset.email; });
+        enqueue({ type: 'saveCheckTo', body: { emails: left } }); render(); break;
+      }
       case 'delete-session':
         enqueue({ type: 'deleteSession', body: { sessionId: s.id } });
         S.sheet = null; S.stack = []; S.view = 'home'; S.tab = 'home'; render();
@@ -1547,6 +1896,18 @@
     }
   });
 
+  document.addEventListener('submit', function (e) {
+    if (!e.target.dataset || e.target.dataset.form !== 'to-add') return;
+    e.preventDefault();
+    var inp = $('#toadd'), v = String(inp.value || '').trim().toLowerCase(), msg = $('[data-toerr]');
+    if (!v) return;
+    if (v.indexOf('@') === -1) v += '@eyestudio.ae';
+    if (!/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(v)) { msg.textContent = 'That does not look like an email.'; msg.style.color = 'var(--red)'; return; }
+    var list = checkTo();
+    if (list.indexOf(v) === -1) { list = list.concat(v); enqueue({ type: 'saveCheckTo', body: { emails: list } }); }
+    render(); toast({ title: 'Added', sub: v + ' gets the check report', kind: 'ok', ms: 2200 });
+  });
+
   /* ------------------------------------------------------------ boot */
   function boot() {
     app = $('#app');
@@ -1560,7 +1921,7 @@
     // faster refresh while scanning so scans from other phones on the same shoot show up quickly
     var lastRefresh = 0;
     setInterval(function () {
-      var scanning = S.view === 'pack' || S.view === 'check';
+      var scanning = S.view === 'pack' || S.view === 'check' || S.view === 'audit';
       if (S.token && !document.hidden && !S.queue.length && Date.now() - lastRefresh > (scanning ? 6000 : 20000)) { lastRefresh = Date.now(); refresh(); }
     }, 2000);
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () { });
