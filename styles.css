@@ -323,9 +323,9 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .cam-flash.on { animation: camflash .28s ease-out; }
 @keyframes camflash { from { opacity: .28; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cam-flash.on { animation: none; } .confirm { animation: fadeIn .15s ease-out; } }
-.dtile { width: 40px; height: 44px; flex: none; border-radius: 12px; background: rgba(255,255,255,.06); display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 2px; }
-.dtile small { font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
-.dtile b { font-size: 16px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); }
+.dtile { width: 50px; height: 48px; flex: none; border-radius: 13px; gap: 1px; background: rgba(255,255,255,.06); display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 2px; }
+.dtile small { font-size: 10px; font-weight: 700; letter-spacing: .03em; line-height: 1.2; color: var(--muted); }
+.dtile b { font-size: 17px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); }
 .dtile.today small { color: var(--pack); }
 .dtile.today b { color: var(--text); }
 .card-act {
