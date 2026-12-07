@@ -84,10 +84,10 @@ input, textarea { font-size: 16px; }
 
 /* ---------- type */
 .title { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; text-wrap: balance; }
-.h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.015em; text-wrap: balance; }
+.h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.015em; text-wrap: balance; }
 .muted { color: var(--muted); }
 .sec { font-size: 13px; font-weight: 600; color: var(--muted); margin: 24px 4px 8px; }
-.big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.big { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .small { font-size: 13px; }
 .tnum { font-variant-numeric: tabular-nums; }
 
@@ -102,7 +102,7 @@ input, textarea { font-size: 16px; }
 .cta {
   height: 56px; border-radius: 28px; border: 0; width: 100%;
   background: var(--accent); color: var(--bg);
-  font-size: 16px; font-weight: 650;
+  font-size: 16px; font-weight: 600;
   display: flex; align-items: center; justify-content: center; gap: 8px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 10px 28px rgba(var(--accent-rgb), .22);
 }
@@ -143,7 +143,7 @@ input, textarea { font-size: 16px; }
   position: relative; font-size: 15px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text);
 }
 .row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--line); }
-.row .id { width: 52px; flex: none; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row .id { width: 52px; flex: none; font-size: 13px; font-weight: 600; letter-spacing: .01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row .grow { flex: 1; min-width: 0; padding: 9px 0; }
 .row .grow p { margin: 0; overflow-wrap: anywhere; }
 .row .sub { font-size: 13px; color: var(--muted); margin-top: 2px !important; }
@@ -151,7 +151,7 @@ input, textarea { font-size: 16px; }
 .card.alert { box-shadow: inset 0 0 0 1px rgba(var(--red-rgb), .4); }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .empty { text-align: center; padding: 48px 24px; color: var(--muted); }
-.empty b { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
+.empty b { display: block; color: var(--text); font-size: 16px; font-weight: 600; margin-bottom: 6px; }
 
 /* ---------- top bars */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; }
@@ -160,9 +160,9 @@ input, textarea { font-size: 16px; }
   flex: 1; min-width: 0; height: 44px; border-radius: 22px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 12px;
 }
-.mode .k { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; color: var(--accent); }
+.mode .k { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--accent); }
 .mode .n { font-size: 13px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.done-btn { height: 44px; padding: 0 18px; border-radius: 22px; font-size: 15px; font-weight: 650; color: var(--accent); border: 0; flex: none; }
+.done-btn { height: 44px; padding: 0 18px; border-radius: 22px; font-size: 15px; font-weight: 600; color: var(--accent); border: 0; flex: none; }
 
 /* ---------- tab bar */
 .tabbar {
@@ -230,7 +230,7 @@ input, textarea { font-size: 16px; }
 }
 .toast .ic { width: 30px; height: 30px; border-radius: 15px; display: flex; align-items: center; justify-content: center; flex: none; color: var(--bg); }
 .toast .tx { flex: 1; min-width: 0; padding: 4px 0; }
-.toast .tx b { display: block; font-size: 14px; font-weight: 650; }
+.toast .tx b { display: block; font-size: 14px; font-weight: 600; }
 .toast .tx span { display: block; font-size: 13px; color: var(--muted); }
 .toast .act { height: 44px; padding: 0 16px; border-radius: 22px; border: 0; background: rgba(255, 255, 255, .12); font-size: 14px; font-weight: 600; flex: none; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(8px) scale(.98); } }
@@ -279,7 +279,7 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 /* ---------- misc */
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .stat { background: var(--card); border-radius: 22px; padding: 14px; }
-.stat b { display: block; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat b { display: block; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .stat span { font-size: 12px; color: var(--muted); }
 .stat.red { background: rgba(var(--red-rgb), .14); color: var(--red); }
 .stat.red span { color: var(--red); }
@@ -305,7 +305,7 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .foot-btn {
   height: 50px; padding: 0 16px 0 20px; border-radius: 25px; border: 0;
   background: rgba(var(--accent-rgb), .16); color: var(--accent);
-  font-size: 15px; font-weight: 650; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
 }
 .confirm {
   position: fixed; z-index: 52; left: 8px; right: 8px; bottom: calc(8px + var(--sab) * .5);
@@ -316,22 +316,22 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .cf-id {
   min-width: 56px; height: 56px; padding: 0 8px; border-radius: 16px; flex: none;
   background: rgba(var(--accent-rgb), .16); color: var(--accent);
-  display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 750; font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums;
 }
-.cf-name { margin: 0; font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+.cf-name { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
 .cam-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 5; }
 .cam-flash.on { animation: camflash .28s ease-out; }
 @keyframes camflash { from { opacity: .28; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .cam-flash.on { animation: none; } .confirm { animation: fadeIn .15s ease-out; } }
 .dtile { width: 40px; height: 44px; flex: none; border-radius: 12px; background: rgba(255,255,255,.06); display: flex; flex-direction: column; align-items: center; justify-content: center; margin-top: 2px; }
-.dtile small { font-size: 9px; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
-.dtile b { font-size: 16px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); }
+.dtile small { font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
+.dtile b { font-size: 16px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); }
 .dtile.today small { color: var(--pack); }
 .dtile.today b { color: var(--text); }
 .card-act {
   margin-top: 14px; height: 50px; border-radius: 25px; width: 100%;
   display: flex; align-items: center; gap: 10px; padding: 0 16px 0 18px;
-  font-size: 15px; font-weight: 650; color: var(--bg);
+  font-size: 15px; font-weight: 600; color: var(--bg);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45);
 }
 .card-act span { flex: 1; text-align: left; }
@@ -359,7 +359,7 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .tabbar button { position: relative; }
 .tabdot { position: absolute; top: 7px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 4px; background: var(--ret); box-shadow: 0 0 0 2px rgba(20, 21, 28, .9); }
 .tabbar button { min-width: 0; white-space: nowrap; letter-spacing: -.1px; }
-.tabbar button { flex-direction: row; gap: 6px; font-size: 13px; font-weight: 650; transition: flex .25s ease; }
+.tabbar button { flex-direction: row; gap: 6px; font-size: 13px; font-weight: 600; transition: flex .25s ease; }
 .tabbar button.on { flex: 2.1; }
 .tabbar button span { overflow: hidden; text-overflow: ellipsis; }
 .tabdot { top: 10px; left: calc(50% + 6px); }

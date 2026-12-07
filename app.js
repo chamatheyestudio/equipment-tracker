@@ -240,6 +240,16 @@
       else if (r === 'unknown') { toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); feedback('bad'); }
       else if (r === 'found') { toast({ title: j.label + ' found', sub: 'It was missing. Chamath gets a note' }); }
     }
+    if (op.type === 'createSession' && j.joined && j.sessionId !== op.body.id) {
+      // someone else started this board shoot a moment earlier: move this phone's scans onto theirs
+      var oldId = op.body.id, newId = j.sessionId;
+      S.queue.forEach(function (q) { if (q.body && q.body.sessionId === oldId) q.body.sessionId = newId; }); saveQueue();
+      if (S.sid === oldId) S.sid = newId;
+      S.stack.forEach(function (x) { if (x.sid === oldId) x.sid = newId; });
+      refresh();
+      toast({ title: (j.by || 'Someone') + ' already started this shoot', sub: 'You are packing it together now', kind: 'ok', ms: 4500 });
+    }
+    if (op.type === 'confirmPacking' && j.waiting && j.waiting.length && !op.body.knew) toast({ title: andList(j.waiting) + (j.waiting.length === 1 ? ' is' : ' are') + ' still packing', sub: 'The shoot goes out when they tap Done packing', kind: 'warn', ms: 5000 });
     if (op.type === 'checkScan') {
       if (j.result === 'closed') toast({ title: 'This check is already finished', kind: 'grey' });
       else if (j.result === 'late') toast({ title: j.item + ' cleared', sub: 'Scanned after the check finished, so it is no longer missing', kind: 'ok' });
@@ -268,7 +278,7 @@
       case 'createSession':
         if (sess(m, b.id)) break;
         m.sessions.unshift({ id: b.id, name: b.name, shootDate: b.shootDate, basedOn: b.basedOn || '', packedBy: op.by, team: b.team || [op.by],
-          phase: 'Packing', created: op.at, packedAt: '', closedAt: '', packed: {}, back: {}, extra: {}, damaged: {}, overdue: false, due: '' });
+          phase: 'Packing', created: op.at, packedAt: '', closedAt: '', packed: {}, back: {}, extra: {}, damaged: {}, overdue: false, due: '', board: b.board || '', packDone: [] });
         break;
       case 'scan':
         if (!s || !it) break;
@@ -291,7 +301,10 @@
         if (!s || !it) break;
         delete s.packed[it.id]; if (it.session === s.id) { it.status = 'In'; it.session = ''; }
         break;
-      case 'confirmPacking': if (s) { s.phase = 'Out'; s.packedAt = s.packedAt || op.at; } break;
+      case 'confirmPacking': if (s) {
+        s.packDone = s.packDone || []; if (s.packDone.indexOf(op.by) === -1) s.packDone.push(op.by);
+        if (s.phase === 'Packing' && (b.force || !stillPacking(s, op.by).length)) { s.phase = 'Out'; s.packedAt = s.packedAt || op.at; }
+      } break;
       case 'startCheck': if (s && (s.phase === 'Out' || s.phase === 'Packing')) s.phase = 'Checking'; break;
       case 'damaged': if (s) s.damaged[norm(b.itemId)] = b.note || 'Damaged'; break;
       case 'close':
@@ -347,6 +360,43 @@
       }
       case 'saveCheckTo': m.checkTo = (b.emails || []).slice(); break;
     }
+  }
+
+  /* ------------------------------------------------------------ packing together */
+  /** Others who scanned into this shoot in the last 20 minutes and have not tapped Done packing. */
+  function stillPacking(s, me) {
+    var last = {}, cut = Date.now() - 20 * 6e4, done = s.packDone || [];
+    Object.keys(s.packed || {}).forEach(function (k) {
+      var p = s.packed[k], t = new Date(p.at).getTime();
+      if (p.by && t > cut && (!last[p.by] || t > last[p.by])) last[p.by] = t;
+    });
+    return Object.keys(last).filter(function (e) { return e !== me && done.indexOf(e) === -1; }).map(function (e) { return { email: e, at: last[e] }; });
+  }
+
+  /* ------------------------------------------------------------ Photo Video Board */
+  /** Board shoots for today and tomorrow that nobody has started in the app yet. */
+  function boardOpen() {
+    var ss = (S.model && S.model.sessions) || [];
+    return ((S.model && S.model.board) || []).filter(function (g) {
+      return !ss.some(function (s) {
+        var keys = String(s.board || '').split(',');
+        if (g.keys.some(function (k) { return keys.indexOf(k) > -1; })) return true;
+        if (s.phase !== 'Closed' && g.bankIds.some(function (id) { return String(s.board || '').indexOf(':' + id) > -1; })) return true;
+        return fold(s.name) === fold(g.client) && s.shootDate === g.day;
+      });
+    });
+  }
+  function boardWhen(d) { return d === todayIso() ? 'Today' : 'Tomorrow'; }
+  function boardCard(g, i) {
+    return '<button class="card press" data-act="board-pick" data-i="' + i + '"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(g.day) + '<div style="flex:1;min-width:0">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chip('On the board', 'grey') + '<span class="muted small clamp1">' + esc(namesList(g.people)) + '</span></div>' +
+      '<p style="margin:8px 0 0;font-size:17px;font-weight:600">' + esc(g.client) + '</p>' +
+      (g.jobs.length ? '<p class="muted small clamp1" style="margin:3px 0 0">' + esc(g.jobs.join(' \u00b7 ')) + '</p>' : '') + '</div></div>' +
+      '<span class="card-act pack">' + ic('scan', 20, 2.3) + '<span>Start packing</span>' + ic('chev', 18, 2.4) + '</span></button>';
+  }
+  function openFromBoard(g) {
+    S.form = { name: g.client, shootDate: g.day, team: g.people.slice(), basedOn: '', err: '', board: g.keys.join(',') };
+    if (S.form.team.indexOf(S.me.email) === -1) S.form.team.push(S.me.email);
   }
 
   /* ------------------------------------------------------------ weekly equipment check */
@@ -694,8 +744,7 @@
     return '<div class="view glow" style="display:flex;flex-direction:column">' +
       '<div style="text-align:center;margin-top:12vh">' +
       '<div style="width:96px;height:96px;border-radius:24px;background:var(--pack);color:var(--bg);display:flex;align-items:center;justify-content:center;margin:0 auto;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 20px 50px rgba(var(--pack-rgb),.25)">' + ic('scan', 48, 2) + '</div>' +
-      '<p class="muted" style="margin:26px 0 0;font-weight:600">EyeStudio</p><h1 class="title" style="margin-top:4px">Equipment Tracker</h1>' +
-      '<p class="muted" style="font-size:15px;margin:12px auto 0;max-width:300px">Scan gear out before the shoot. Check it back before you leave.</p></div>' +
+      '<p class="muted" style="margin:26px 0 0;font-weight:600">EyeStudio</p><h1 class="title" style="margin-top:4px">Equipment Tracker</h1></div>' +
       '<form data-form="email" style="margin-top:auto;padding-top:30px;display:flex;flex-direction:column;gap:12px">' +
       '<label for="em" class="muted" style="font-weight:600;padding-left:4px">Work email</label>' +
       '<div class="field"><input id="em" type="text" inputmode="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="yourname" value="' + esc(local) + '"><span class="muted">@eyestudio.ae</span></div>' +
@@ -775,6 +824,8 @@
     var h = largeNav('Shoots', hi, right) + '<div style="margin-top:16px">' + testBanner() +
       '<div class="stats"><div class="stat"><b>' + act.length + '</b><span>Shoots open</span></div><button class="stat press" data-act="tab" data-tab="out" style="text-align:left;border:0;color:inherit;font:inherit"><b>' + itemsOut + '</b><span>Items out ' + ic('chev', 11, 2.6) + '</span></button>' +
       '<div class="stat' + (overdue ? ' red' : '') + '"><b>' + overdue + '</b><span>Overdue</span></div></div>';
+    var bo = boardOpen();
+    if (bo.length) h += '<p class="sec">Planned on the board</p><div class="stack">' + bo.map(boardCard).join('') + '</div>';
     h += '<p class="sec">Active</p>';
     if (!act.length) {
       h += '<div class="empty"><b>Nothing out right now</b>Tap the + button to start packing for a shoot.</div>';
@@ -802,7 +853,8 @@
     var actKind = s.phase === 'Packing' ? 'pack' : 'ret', actIcon = s.phase === 'Packing' ? 'scan' : 'ret';
     if (s.overdue) { chipx = chip('Overdue · ' + plural(daysSince(s.packedAt || s.created), 'day'), 'red'); meta = 'Out since ' + fmtDate(s.packedAt || s.created) + ', ' + out + ' · ' + plural(c.packed - c.back, 'item'); action = 'Check gear back'; }
     else if (s.phase === 'Packing') {
-      chipx = chip('Packing', 'y'); meta = 'Started ' + started + ' · ' + c.packed + ' scanned'; action = 'Continue packing';
+      var pd = (s.packDone || []);
+      chipx = chip('Packing', 'y'); meta = pd.length ? namesList(pd) + ' done · ' + c.packed + ' scanned' : 'Started ' + started + ' · ' + c.packed + ' scanned'; action = 'Continue packing';
       var kit = kitCodes(s).length; if (kit) bar = '<div class="bar" style="margin-top:12px"><i style="width:' + Math.min(100, Math.round(c.packed / kit * 100)) + '%"></i></div>';
     }
     else if (s.phase === 'Checking') { chipx = chip('Checking back', 'v'); meta = 'Out at ' + out + ' · ' + c.back + ' of ' + c.packed + ' back' + (c.missing ? ' · ' + c.missing + ' missing' : ''); action = 'Continue checking'; }
@@ -810,7 +862,7 @@
     return '<button class="card press' + (s.overdue ? ' alert' : '') + '" data-act="open" data-sid="' + esc(s.id) + '">' +
       '<div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(s.shootDate || s.created) + '<div style="flex:1;min-width:0">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chipx + '<span class="muted small" style="display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + esc(team) + ic('chev', 14) + '</span></div>' +
-      '<p style="margin:8px 0 0;font-size:17px;font-weight:650">' + esc(s.name) + '</p><p class="muted small" style="margin:3px 0 0">' + esc(meta) + '</p>' + bar +
+      '<p style="margin:8px 0 0;font-size:17px;font-weight:600">' + esc(s.name) + '</p><p class="muted small" style="margin:3px 0 0">' + esc(meta) + '</p>' + bar +
       '</div></div>' + (action ? '<span class="card-act ' + actKind + '">' + ic(actIcon, 20, 2.3) + '<span>' + action + '</span>' + ic('chev', 18, 2.4) + '</span>' : '') + '</button>';
   }
 
@@ -822,7 +874,7 @@
     var act = open || due || mine ? '<span class="card-act ret">' + ic('scan', 20, 2.3) + '<span>' + (open ? 'Continue check' : 'Start check') + '</span>' + ic('chev', 18, 2.4) + '</span>' : '';
     return '<button class="card press" data-act="audit-open"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(ck.date) + '<div style="flex:1;min-width:0">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chipx + '<span class="muted small">' + plural(a.total, 'item') + '</span></div>' +
-      '<p style="margin:8px 0 0;font-size:17px;font-weight:650">Weekly equipment check</p><p class="muted small clamp1" style="margin:3px 0 0">' + esc(meta) + '</p>' +
+      '<p style="margin:8px 0 0;font-size:17px;font-weight:600">Weekly equipment check</p><p class="muted small clamp1" style="margin:3px 0 0">' + esc(meta) + '</p>' +
       (open ? '<div class="bar" style="margin-top:12px"><i style="width:' + pct + '%;background:var(--ret)"></i></div>' : '') + '</div></div>' + act + '</button>';
   }
 
@@ -836,7 +888,7 @@
       var c = counts(s), out = sortCodes(Object.keys(s.packed).filter(function (k) { return !s.back[k]; }));
       var chipx = s.overdue ? chip('Overdue · ' + plural(daysSince(s.packedAt || s.created), 'day'), 'red') : s.phase === 'Packing' ? chip('Packing', 'y') : s.phase === 'Checking' ? chip('Checking back', 'v') : chip('Out since ' + fmtDate(s.packedAt || s.created), 'y');
       h += '<div class="card' + (s.overdue ? ' alert' : '') + '" style="padding-bottom:4px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div style="min-width:0">' + chipx +
-        '<p style="margin:10px 0 0;font-size:17px;font-weight:650">' + esc(s.name) + '</p><p class="muted small" style="margin:3px 0 0">' + esc(s.team.map(whoShort).join(', ')) + '</p></div>' +
+        '<p style="margin:10px 0 0;font-size:17px;font-weight:600">' + esc(s.name) + '</p><p class="muted small" style="margin:3px 0 0">' + esc(s.team.map(whoShort).join(', ')) + '</p></div>' +
         '<span class="big" style="font-size:24px">' + (c.packed - c.back) + '</span></div><div style="margin:8px -18px 0">' +
         out.slice(0, 3).map(function (k) { var it = item(m, k) || {}; return '<div class="row"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0">' + esc(it.name) + '</span><span class="muted small">' + fmtTime(s.packed[k].at) + '</span></div>'; }).join('') +
         '<button class="row press" data-act="open-detail" data-sid="' + esc(s.id) + '" style="color:var(--pack);font-weight:600"><span style="flex:1">See all ' + (c.packed - c.back) + ' items</span>' + ic('chev', 16) + '</button></div></div>';
@@ -879,7 +931,7 @@
       h += '<p class="sec">Past checks</p><div class="stack">' + past.map(function (c) {
         var n = c.counts || {}, bad = (n.notFound || 0) + (n.stillMissing || 0);
         var chips = (bad ? chip(bad + ' not found', 'red') : chip('All accounted for', 'ok')) + (n.problems ? chip(plural(n.problems, 'problem'), 'red') : '') + chip((n.seen || 0) + ' checked', 'grey');
-        return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="margin:0;font-size:16px;font-weight:650">' + esc(dayName(c.date)) + '</p><span class="muted small clamp1">' + esc(namesList(c.people)) + '</span></div>' +
+        return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="margin:0;font-size:16px;font-weight:600">' + esc(dayName(c.date)) + '</p><span class="muted small clamp1">' + esc(namesList(c.people)) + '</span></div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + chips + '</div>' +
           (c.reportUrl ? '<button class="pill press" style="margin-top:14px;width:100%;justify-content:center;height:44px" data-act="check-pdf" data-id="' + esc(c.id) + '">' + ic('down', 16, 2.4) + 'Download report</button>' : '<button class="pill" style="margin-top:14px;width:100%;justify-content:center" disabled>Making the report</button>') + '</div>';
       }).join('') + '</div>';
@@ -951,7 +1003,7 @@
       if (mo !== lastMonth) { h += '<p class="sec" style="margin-bottom:0">' + mo + '</p>'; lastMonth = mo; }
       var c = counts(s);
       var chips = c.missing || c.damaged ? chip(c.back + ' back', 'grey') + (c.missing ? chip(c.missing + ' missing', 'red') : '') + (c.damaged ? chip(c.damaged + ' damaged', 'red') : '') : chip('All ' + c.back + ' back', 'ok');
-      h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="margin:0;font-size:16px;font-weight:650;min-width:0">' + esc(s.name) + '</p><span class="muted small">' + fmtDate(s.shootDate) + '</span></div>' +
+      h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="margin:0;font-size:16px;font-weight:600;min-width:0">' + esc(s.name) + '</p><span class="muted small">' + fmtDate(s.shootDate) + '</span></div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + chips + '</div><div style="display:flex;gap:8px;margin-top:14px">' +
         (s.reportUrl ? '<a class="pill press" style="flex:1;justify-content:center;height:44px" href="' + esc(s.reportUrl) + '" target="_blank" rel="noopener">View report</a>' : '<button class="pill" style="flex:1;justify-content:center" disabled>Report pending</button>') +
         (c.missing || c.damaged ? '<button class="pill press" style="flex:1;justify-content:center" data-act="resend" data-sid="' + esc(s.id) + '">Resend report</button>'
@@ -1023,7 +1075,13 @@
     var f = S.form;
     var people = S.model.people;
     var kits = S.model.sessions.filter(function (s) { return Object.keys(s.packed || {}).length; }).slice(0, 6);
+    var bo = boardOpen();
     var h = '<div class="view glow"><div class="topbar"><button class="circ glass press" data-act="back" aria-label="Cancel">' + ic('x', 20) + '</button><span class="ttl">New shoot</span><span style="width:44px"></span></div>' +
+      (bo.length ? '<p class="sec" style="margin-top:12px">Planned on the board</p><div class="group">' + bo.map(function (g, i) {
+        var on = f.board && f.board === g.keys.join(',');
+        return '<button class="row press" data-act="board-fill" data-i="' + i + '" style="min-height:62px"><div class="grow"><p class="clamp1" style="font-weight:' + (on ? 600 : 400) + '">' + esc(g.client) + ' <span class="muted" style="font-weight:400">\u00b7 ' + boardWhen(g.day) + '</span></p><p class="sub clamp1">' + esc(namesList(g.people)) + '</p></div>' +
+          (on ? '<span style="color:var(--pack)">' + ic('check', 22, 2.6) + '</span>' : '') + '</button>';
+      }).join('') + '</div>' : '') +
       '<div class="group" style="margin-top:14px"><label class="form-row" for="nm"><span class="muted" style="width:90px">Client</span><input id="nm" value="' + esc(f.name) + '" placeholder="Type a client" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>' +
       '<label class="form-row" for="dt"><span class="muted" style="flex:1">Shoot date</span><input id="dt" type="date" value="' + esc(f.shootDate) + '" style="flex:none;width:auto"></label></div>' +
       '<div id="sugg" class="sugg" role="listbox" aria-label="Client suggestions">' + suggHtml(f.name) + '</div>' +
@@ -1035,17 +1093,17 @@
     var picked = basedList(f.basedOn), kitsAll = (S.model.kits || []).filter(function (k) { return k.items.length; });
     var tick = '<span style="color:var(--pack)">' + ic('check', 22, 2.6) + '</span>';
     h += '<p class="sec">Start with</p><div class="group">' +
-      '<button class="row press" data-act="kit" data-sid=""><span style="flex:1;font-weight:' + (!picked.length ? 650 : 400) + '">Start empty</span>' + (!picked.length ? tick : '') + '</button></div>';
+      '<button class="row press" data-act="kit" data-sid=""><span style="flex:1;font-weight:' + (!picked.length ? 600 : 400) + '">Start empty</span>' + (!picked.length ? tick : '') + '</button></div>';
     if (kitsAll.length) {
       h += '<p class="sec">Kits <span class="muted" style="font-weight:400">· pick one or more</span></p><div class="group">' + kitsAll.map(function (k) {
         var on = picked.indexOf('kit:' + k.id) > -1;
-        return '<button class="row press" data-act="kit" data-sid="kit:' + esc(k.id) + '" style="min-height:62px"><div class="grow"><p class="clamp1" style="font-weight:' + (on ? 650 : 400) + '">' + esc(k.name) + '</p><p class="sub">' + plural(k.items.length, 'item') + '</p></div>' + (on ? tick : '') + '</button>';
+        return '<button class="row press" data-act="kit" data-sid="kit:' + esc(k.id) + '" style="min-height:62px"><div class="grow"><p class="clamp1" style="font-weight:' + (on ? 600 : 400) + '">' + esc(k.name) + '</p><p class="sub">' + plural(k.items.length, 'item') + '</p></div>' + (on ? tick : '') + '</button>';
       }).join('') + '</div>';
     }
     if (kits.length) {
       h += '<p class="sec">Past shoots</p><div class="group">' + kits.map(function (s) {
         var on = picked.indexOf(s.id) > -1;
-        return '<button class="row press" data-act="kit" data-sid="' + esc(s.id) + '" style="min-height:62px"><div class="grow"><p style="font-weight:' + (on ? 650 : 400) + '">' + esc(s.name) + '</p><p class="sub">' + fmtDate(s.shootDate) + ' · ' + plural(Object.keys(s.packed).length, 'item') + '</p></div>' + (on ? tick : '') + '</button>';
+        return '<button class="row press" data-act="kit" data-sid="' + esc(s.id) + '" style="min-height:62px"><div class="grow"><p style="font-weight:' + (on ? 600 : 400) + '">' + esc(s.name) + '</p><p class="sub">' + fmtDate(s.shootDate) + ' · ' + plural(Object.keys(s.packed).length, 'item') + '</p></div>' + (on ? tick : '') + '</button>';
       }).join('') + '</div>';
     }
     h += '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action"><button class="cta press" data-act="create">' + ic('scan', 22, 2.2) + 'Start packing</button></div>';
@@ -1087,7 +1145,9 @@
     f.name = listedSpelling(($('#nm').value || '').trim()); f.shootDate = $('#dt').value || todayIso();
     if (!f.name) { f.err = 'Type the client name.'; $('[data-err]').textContent = f.err; $('#nm').focus(); return; }
     var id = 'S' + todayIso().slice(2).replace(/-/g, '') + '-' + uid().slice(-4).toUpperCase();
-    enqueue({ type: 'createSession', body: { id: id, name: f.name, shootDate: f.shootDate, team: f.team, basedOn: f.basedOn } });
+    var bg = ((S.model && S.model.board) || []).filter(function (g) { return g.keys.join(',') === f.board; })[0];
+    var bk = f.board && bg && fold(f.name) === fold(bg.client) ? f.board : '';
+    enqueue({ type: 'createSession', body: { id: id, name: f.name, shootDate: f.shootDate, team: f.team, basedOn: f.basedOn, board: bk } });
     S.packTab = f.basedOn ? 'topack' : 'scanned';
     S.stack = [];
     go('pack', { sid: id }, true);
@@ -1171,7 +1231,10 @@
     if (S.view === 'pack') {
       var codes = Object.keys(s.packed), kit = kitCodes(s), todo = sortCodes(kit.filter(function (k) { return !s.packed[k]; }));
       var tab = S.packTab === 'topack' && kit.length ? 'topack' : 'scanned';
-      h = '<div style="display:flex;align-items:center;gap:8px;padding:0 4px"><p style="margin:0;flex:1"><span class="big" style="font-size:24px">' + codes.length + '</span> <span class="muted" style="font-weight:500">scanned</span></p><span data-sync>' + syncChip() + '</span></div>';
+      h = '<div style="display:flex;align-items:center;gap:8px;padding:0 4px"><p style="margin:0;flex:1"><span class="big" style="font-size:22px">' + codes.length + '</span> <span class="muted" style="font-weight:500">scanned</span></p><span data-sync>' + syncChip() + '</span></div>';
+      var doneOthers = (s.packDone || []).filter(function (e) { return e !== S.me.email; });
+      if (doneOthers.length && s.phase === 'Packing') h += '<p class="small" style="margin:8px 4px 0;color:var(--pack)">' + esc(namesList(doneOthers)) + (doneOthers.length === 1 ? ' is' : ' are') + ' done. Tap Done packing when you finish.</p>';
+      else if (s.phase === 'Out') h += '<p class="small" style="margin:8px 4px 0;color:var(--pack)">This shoot is already out. Anything you add now goes in a follow up email when you tap Done packing.</p>';
       if (kit.length) h += '<div class="seg" style="margin:12px 0 4px"><button class="' + (tab === 'topack' ? 'on' : '') + '" data-act="ptab" data-t="topack">To pack ' + todo.length + '</button><button class="' + (tab === 'scanned' ? 'on' : '') + '" data-act="ptab" data-t="scanned">Scanned ' + codes.length + '</button></div>';
       if (tab === 'topack') {
         h += todo.length ? '<div>' + todo.map(function (k) { var it = item(S.model, k) || {}; return '<div class="row" style="padding:0 4px"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0">' + esc(it.name) + '</span><span class="muted small">' + esc(it.cat || '') + '</span></div>'; }).join('') + '</div>'
@@ -1191,12 +1254,12 @@
       var c = counts(s), missing = sortCodes(Object.keys(s.packed).filter(function (k) { return !s.back[k]; }));
       var pct = c.packed ? Math.round(c.back / c.packed * 100) : 0;
       h = '<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px;gap:8px"><p style="margin:0"><span class="big">' + c.back + '</span> <span class="muted" style="font-size:15px;font-weight:500">of ' + c.packed + ' back</span></p>' +
-        '<span data-sync>' + syncChip() + '</span>' + (c.missing ? '<span style="font-weight:650;color:var(--red)">' + c.missing + ' missing</span>' : '<span style="font-weight:650;color:var(--green)">All back</span>') + '</div>' +
+        '<span data-sync>' + syncChip() + '</span>' + (c.missing ? '<span style="font-weight:600;color:var(--red)">' + c.missing + ' missing</span>' : '<span style="font-weight:600;color:var(--green)">All back</span>') + '</div>' +
         '<div class="bar" style="height:8px;margin:10px 4px 0"><i style="width:' + pct + '%"></i></div>';
       if (missing.length) {
         h += '<p class="sec" style="color:var(--red);margin-top:18px">Still missing · ' + missing.length + '</p><div class="group" style="background:var(--card2)">' + missing.map(function (k) {
           var it = item(S.model, k) || {};
-          return '<div class="row" style="min-height:66px"><span class="dot"></span><div class="grow"><p style="font-size:16px;font-weight:600">' + esc(it.name) + '</p><p class="sub">' + esc(k) + ' · packed by ' + esc(whoShort(s.packed[k].by)) + '</p></div></div>';
+          return '<div class="row" style="min-height:66px"><span class="dot"></span><div class="grow"><p style="font-size:16px;font-weight:500">' + esc(it.name) + '</p><p class="sub">' + esc(k) + ' · packed by ' + esc(whoShort(s.packed[k].by)) + '</p></div></div>';
         }).join('') + '</div>';
       }
       var backList = sortCodes(Object.keys(s.back)), extra = Object.keys(s.extra);
@@ -1213,7 +1276,7 @@
     var c = activeCheck(); if (!c) return '';
     var a = auditCounts(S.model, c), pct = a.total ? Math.round((a.seen + a.onShoot.length) / a.total * 100) : 0;
     var h = '<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px;gap:8px"><p style="margin:0"><span class="big">' + a.seen + '</span> <span class="muted" style="font-size:15px;font-weight:500">checked</span></p>' +
-      '<span data-sync>' + syncChip() + '</span>' + (a.todo.length ? '<span style="font-weight:650;color:var(--text)">' + a.todo.length + ' to go</span>' : '<span style="font-weight:650;color:var(--green)">All done</span>') + '</div>' +
+      '<span data-sync>' + syncChip() + '</span>' + (a.todo.length ? '<span style="font-weight:600;color:var(--text)">' + a.todo.length + ' to go</span>' : '<span style="font-weight:600;color:var(--green)">All done</span>') + '</div>' +
       '<div class="bar" style="height:8px;margin:10px 4px 0"><i style="width:' + pct + '%"></i></div>' +
       (a.onShoot.length ? '<p class="muted small" style="margin:8px 4px 0">' + plural(a.onShoot.length, 'item') + ' out on shoots, counted already</p>' : '');
     if (a.todo.length) {
@@ -1509,7 +1572,7 @@
     } else if (sh.type === 'done') {
       var codes = Object.keys(s.packed), kit = kitCodes(s), skipped = sortCodes(kit.filter(function (k) { return !s.packed[k]; }));
       h = sheetHead('Ready to head out?') +
-        '<p style="margin:16px 0 0;text-align:center"><span class="big" style="font-size:36px">' + codes.length + '</span> <span class="muted" style="font-size:15px">' + (codes.length === 1 ? 'item' : 'items') + ' packed</span></p>' +
+        '<p style="margin:16px 0 0;text-align:center"><span class="big" style="font-size:30px">' + codes.length + '</span> <span class="muted" style="font-size:15px">' + (codes.length === 1 ? 'item' : 'items') + ' packed</span></p>' +
         '<p class="muted small" style="text-align:center;margin:4px 0 0">' + esc(catSummary(codes)) + '</p>';
       if (skipped.length) {
         h += '<p class="sec">From the past shoot, not packed · ' + skipped.length + '</p><div class="group">' + skipped.slice(0, 8).map(function (k) {
@@ -1518,8 +1581,16 @@
       }
       var gw = goesWith(s);
       if (gw.length) h += goesWithHtml(gw.slice(0, 4), false).replace('Scan them if you need them. Nothing is added on its own.', 'Not needed today? You can go without them.');
-      h += codes.length ? '<button class="cta press" style="margin-top:18px" data-act="confirm-packing">Confirm packing</button>'
-        : '<p class="err">Scan at least one item first.</p>';
+      var others = s.phase === 'Packing' ? stillPacking(s, S.me.email) : [];
+      if (!codes.length) h += '<p class="err">Scan at least one item first.</p>';
+      else if (others.length) {
+        var on = andList(others.map(function (o) { return whoShort(o.email); }));
+        h += '<div class="group" style="margin-top:18px"><div class="row" style="gap:12px"><span class="badge" style="width:36px;height:36px;flex:none;background:rgba(var(--pack-rgb),.16);color:var(--pack)">' + ic('scan', 18, 2.3) + '</span>' +
+          '<div class="grow"><p>' + esc(on) + (others.length === 1 ? ' is' : ' are') + ' still packing</p><p class="sub">Last scan ' + esc(ago(new Date(Math.max.apply(null, others.map(function (o) { return o.at; }))).toISOString())) + '</p></div></div></div>' +
+          '<button class="cta press" style="margin-top:14px" data-act="confirm-packing">I\u2019m done, ' + esc(on) + ' will finish</button>' +
+          '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-force="1">Everyone is done, head out</button>' +
+          '<p class="muted small" style="text-align:center;margin:12px 0 0">The gear out email goes when the last person taps Done packing.</p>';
+      } else h += '<button class="cta press" style="margin-top:18px" data-act="confirm-packing">Confirm packing</button>';
       h += '<button class="link press" style="margin-top:4px" data-act="close-sheet">Keep scanning</button>';
     } else if (sh.type === 'finish') {
       var c = counts(s), missing = sortCodes(Object.keys(s.packed).filter(function (k) { return !s.back[k]; })), dmg = Object.keys(s.damaged);
@@ -1533,7 +1604,7 @@
         '<p class="muted small" style="text-align:center;margin:12px 0 0">Saving keeps this shoot open. Anyone can carry on checking later, on any phone. Close only when everything is done.</p>';
     } else if (sh.type === 'damaged') {
       var it2 = item(S.model, sh.code) || {};
-      h = sheetHead('Mark as damaged') + '<p style="margin:16px 4px 0;font-size:17px;font-weight:700">' + esc(sh.code + ' · ' + (it2.name || '')) + '</p>' +
+      h = sheetHead('Mark as damaged') + '<p style="margin:16px 4px 0;font-size:17px;font-weight:600">' + esc(sh.code + ' · ' + (it2.name || '')) + '</p>' +
         '<label for="dn" class="sec" style="display:block;margin-top:14px">What happened? (optional)</label>' +
         '<textarea id="dn" class="note" rows="3" placeholder="Front element scratched">' + esc(sh.note || '') + '</textarea>' +
         '<label class="pill press" style="margin-top:10px">' + ic('photo', 16) + (sh.photo ? 'Photo added' : 'Add a photo') + '<input type="file" accept="image/*" capture="environment" data-photo hidden></label>' +
@@ -1541,7 +1612,7 @@
         '<button class="cta red press" style="margin-top:20px" data-act="save-damaged">Mark damaged</button>';
     } else if (sh.type === 'problem') {
       var pi = item(S.model, sh.code) || {};
-      h = sheetHead('What is wrong?') + '<p style="margin:16px 4px 0;font-size:17px;font-weight:700">' + esc(sh.code + ' \u00b7 ' + (pi.name || '')) + '</p>' +
+      h = sheetHead('What is wrong?') + '<p style="margin:16px 4px 0;font-size:17px;font-weight:600">' + esc(sh.code + ' \u00b7 ' + (pi.name || '')) + '</p>' +
         '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px">' + PROBLEM_KINDS.map(function (k) {
           return '<button class="pill press' + (sh.kind === k ? ' on' : '') + '" aria-pressed="' + (sh.kind === k) + '" data-act="problem-kind" data-k="' + esc(k) + '">' + (sh.kind === k ? ic('check', 16, 2.4) : '') + esc(k) + '</button>';
         }).join('') + '</div>' +
@@ -1701,6 +1772,14 @@
         var sc2 = $('.view').scrollTop; render(); $('.view').scrollTop = sc2; break;
       }
       case 'create': createSession(); break;
+      case 'board-pick': { var bp = boardOpen()[+el.dataset.i]; if (!bp) break; openFromBoard(bp); go('new'); break; }
+      case 'board-fill': {
+        var bf = boardOpen()[+el.dataset.i]; if (!bf) break;
+        var keepBase = S.form.basedOn;
+        if (S.form.board === bf.keys.join(',')) { S.form.board = ''; }
+        else { openFromBoard(bf); S.form.basedOn = keepBase; }
+        var sc5 = $('.view').scrollTop; render(); $('.view').scrollTop = sc5; break;
+      }
       case 'iview': S.filters.itemsView = el.dataset.v; render(); break;
       case 'kit-new': openKit(''); break;
       case 'kit-open': openKit(el.dataset.kid); break;
@@ -1729,11 +1808,14 @@
       }
       case 'leave': S.stack = []; S.view = 'home'; S.tab = 'home'; S.sheet = null; render(); break;
       case 'done-packing': S.sheet = { type: 'done' }; renderSheet(); break;
-      case 'confirm-packing':
-        enqueue({ type: 'confirmPacking', body: { sessionId: s.id } });
+      case 'confirm-packing': {
+        var force = !!el.dataset.force, wait = s.phase === 'Packing' && !force ? stillPacking(s, S.me.email) : [];
+        enqueue({ type: 'confirmPacking', body: { sessionId: s.id, force: force, knew: wait.length > 0 } });
         S.sheet = null; S.stack = [{ view: 'home', tab: 'home' }]; go('session', { sid: s.id }, true);
-        toast({ title: 'Packing confirmed', sub: 'Have a good shoot', kind: 'ok' });
+        if (wait.length) toast({ title: 'Your part is done', sub: 'The shoot goes out when ' + andList(wait.map(function (o) { return whoShort(o.email); })) + ' taps Done packing', kind: 'ok', ms: 4000 });
+        else toast({ title: 'Packing confirmed', sub: 'Have a good shoot', kind: 'ok' });
         break;
+      }
       case 'edit-items': S.sheet = null; S.packTab = 'scanned'; go('pack', { sid: s.id }); break;
       case 'check':
         enqueue({ type: 'startCheck', body: { sessionId: s.id } });

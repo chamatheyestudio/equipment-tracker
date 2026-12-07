@@ -16,7 +16,7 @@ var COLS = {
   Items: ['ItemID', 'Name', 'Category', 'Brand', 'Condition', 'Notes', 'Status', 'Session', 'LastSeen', 'Reprint'],
   People: ['Email', 'Name', 'IsAdmin'],
   Sessions: ['SessionID', 'ShootName', 'ShootDate', 'ReturnDate', 'BasedOn', 'PackedBy', 'Team', 'Phase', 'Created',
-    'PackedAt', 'ClosedAt', 'ClosedBy', 'SendReport', 'ReportSent', 'ReminderSent', 'CheckStartedAt', 'SnoozeUntil', 'ReportUrl'],
+    'PackedAt', 'ClosedAt', 'ClosedBy', 'SendReport', 'ReportSent', 'ReminderSent', 'CheckStartedAt', 'SnoozeUntil', 'ReportUrl', 'Board', 'PackDone', 'UpdateSentAt'],
   Scans: ['ScanID', 'Timestamp', 'Item', 'Session', 'Direction', 'ScannedBy', 'Damaged', 'Note', 'ClientID', 'Method'],
   Kits: ['KitID', 'Name', 'Items', 'UpdatedBy', 'UpdatedAt'],
   Checks: ['CheckID', 'Date', 'People', 'Status', 'CreatedBy', 'CreatedAt', 'StartedAt', 'DoneAt', 'DoneBy', 'ReportUrl', 'NotifiedAt', 'ReminderSent', 'Counts', 'EscalatedAt']
@@ -332,7 +332,8 @@ function buildState(me) {
       packedBy: s.PackedBy, team: String(s.Team || '').split(',').map(function (x) { return x.trim(); }).filter(String),
       phase: s.Phase, created: iso(s.Created), packedAt: iso(s.PackedAt), closedAt: iso(s.ClosedAt), closedBy: s.ClosedBy || '',
       reportUrl: s.ReportUrl || '', due: new Date(due).toISOString(), overdue: s.Phase !== 'Closed' && s.Phase !== 'Packing' && Date.now() > due,
-      packed: sum.packed, back: sum.back, extra: sum.extra, damaged: sum.damaged, typed: sum.typed
+      packed: sum.packed, back: sum.back, extra: sum.extra, damaged: sum.damaged, typed: sum.typed,
+      board: String(s.Board || ''), packDone: emailsOf(s.PackDone)
     };
   }).sort(function (a, b) { return (b.created || '').localeCompare(a.created || ''); });
   return {
@@ -344,6 +345,7 @@ function buildState(me) {
     sessions: sessions,
     kits: kitList(),
     clients: clientList(),
+    board: boardShoots(),
     checks: checkList(scans),
     checkTo: checkTo()
   };
@@ -403,20 +405,77 @@ function clientList() {
   } catch (e) { return []; }
 }
 
-function createSession(me, b) {
+/** Adds any new Sessions columns (Board, PackDone, UpdateSentAt) the first time they are needed. */
+function sessionsWith(col) {
   var st = table('Sessions');
+  if (st.idx[col] === undefined) { ensureCols(book(), 'Sessions', COLS.Sessions); st = table('Sessions'); }
+  return st;
+}
+
+/** Shoots planned on the Photo Video Board for today and tomorrow. Read only. Grouped by client and day. */
+function boardShoots() {
+  var cache = CacheService.getScriptCache(), hit = cache.get('board');
+  if (hit) { try { return JSON.parse(hit); } catch (e) { } }
+  try {
+    var ss = SpreadsheetApp.openById(CLIENTS_SHEET);
+    var rows = function (name) {
+      var v = ss.getSheetByName(name).getDataRange().getValues(), h = v[0].map(String);
+      return v.slice(1).map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = r[i]; }); return o; });
+    };
+    var day = function (x) { return x instanceof Date ? dateOnly(x) : String(x || '').trim().slice(0, 10); };
+    var today = dateOnly(new Date()), tomorrow = dateOnly(new Date(Date.now() + 864e5));
+    var banks = {}, mails = {}, team = {};
+    rows('Banks').forEach(function (r) { if (r.ID) banks[String(r.ID)] = r; });
+    rows('People').forEach(function (r) { if (r.Name && r.Email) mails[String(r.Name).trim().toLowerCase()] = String(r.Email).trim().toLowerCase(); });
+    people().forEach(function (p) { team[p.email] = 1; });
+    var groups = {};
+    rows('Plan').forEach(function (r) {
+      var d = day(r.Day);
+      if (String(r.Kind) !== 'shoot' || (d !== today && d !== tomorrow) || /^y/i.test(String(r.Dropped || ''))) return;
+      var bank = banks[String(r['Bank ID'] || '')], client = String(bank ? bank.Client : r.Text || '').trim();
+      if (!client) return;
+      var key = d + '|' + client.toLowerCase(), g = groups[key];
+      if (!g) g = groups[key] = { day: d, client: client, jobs: [], people: [], keys: [], bankIds: [], kinds: {} };
+      var em = mails[String(r.Person || '').trim().toLowerCase()];
+      if (em && team[em] && g.people.indexOf(em) === -1) g.people.push(em);
+      if (bank) {
+        var proj = String(bank.Project || '').trim(), kind = /photo/i.test(bank.Kind) ? 'photo' : /video/i.test(bank.Kind) ? 'video' : '';
+        if (proj) { g.kinds[proj] = g.kinds[proj] || []; if (kind && g.kinds[proj].indexOf(kind) === -1) g.kinds[proj].push(kind); }
+        if (g.bankIds.indexOf(String(r['Bank ID'])) === -1) { g.bankIds.push(String(r['Bank ID'])); g.keys.push(d + ':' + r['Bank ID']); }
+      }
+    });
+    var out = Object.keys(groups).map(function (k) {
+      var g = groups[k];
+      g.jobs = Object.keys(g.kinds).map(function (pj) { var kd = g.kinds[pj].sort(); return pj + (kd.length ? ', ' + kd.join(' and ') : ''); });
+      delete g.kinds;
+      return g;
+    }).sort(function (a, z) { return (a.day + a.client).localeCompare(z.day + z.client); });
+    cache.put('board', JSON.stringify(out), 60);
+    return out;
+  } catch (e) { console.error(e); return []; }
+}
+
+function createSession(me, b) {
+  var st = b.board ? sessionsWith('Board') : table('Sessions');
   var name = String(b.name || '').trim();
   if (!name) throw new Error('Give the shoot a name.');
   var id = String(b.id || '');
   if (!/^S[0-9A-Z-]{4,24}$/.test(id)) id = 'S' + Utilities.formatDate(new Date(), 'Asia/Dubai', 'yyMMdd') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
   if (st.rows.some(function (r) { return String(r.SessionID) === id; })) return { sessionId: id };
+  // two phones tapped the same board shoot at once: join the shoot that already exists instead of making a second one
+  if (b.board) {
+    var keys = String(b.board).split(',');
+    var same = st.rows.filter(function (r) { return r.Phase === 'Packing' && String(r.Board || '').split(',').some(function (k) { return keys.indexOf(k) > -1; }); })[0];
+    if (same) { addToTeam(st, same, me.email); return { sessionId: String(same.SessionID), joined: true, by: first_(nameOf(same.PackedBy)) }; }
+  }
   var team = (b.team || []).map(function (x) { return String(x).toLowerCase(); });
   if (team.indexOf(me.email) === -1) team.unshift(me.email);
   var shoot = b.shootDate ? new Date(b.shootDate + 'T00:00:00') : new Date();
   append(st, {
     SessionID: id, ShootName: name, ShootDate: shoot, ReturnDate: '', BasedOn: b.basedOn || '', PackedBy: me.email,
     Team: team.join(', '), Phase: 'Packing', Created: new Date(), PackedAt: '', ClosedAt: '', ClosedBy: '',
-    SendReport: '', ReportSent: '', ReminderSent: '', CheckStartedAt: '', SnoozeUntil: '', ReportUrl: ''
+    SendReport: '', ReportSent: '', ReminderSent: '', CheckStartedAt: '', SnoozeUntil: '', ReportUrl: '',
+    Board: String(b.board || '').slice(0, 400)
   });
   return { sessionId: id };
 }
@@ -486,16 +545,52 @@ function removeItem(me, b) {
   return { result: 'removed' };
 }
 
+var STILL_PACKING_MIN = 20;
+/** People who scanned items into this shoot in the last 20 minutes and have not tapped Done packing. */
+function stillPacking(s, scans, done, me) {
+  var last = {}, sid = String(s.SessionID), cut = Date.now() - STILL_PACKING_MIN * 6e4;
+  scans.rows.forEach(function (r) {
+    if (String(r.Session) !== sid || String(r.Direction) !== 'OUT' || !(r.Timestamp instanceof Date)) return;
+    var e = String(r.ScannedBy).toLowerCase();
+    if (r.Timestamp.getTime() > cut && (!last[e] || r.Timestamp > last[e])) last[e] = r.Timestamp;
+  });
+  return Object.keys(last).filter(function (e) { return e !== me && done.indexOf(e) === -1; });
+}
+
 function confirmPacking(me, b) {
-  var st = table('Sessions'), scans = table('Scans');
+  var st = sessionsWith('PackDone'), scans = table('Scans');
   var s = findSession(st, b.sessionId);
   var sum = sessionSummary(s, scans);
   if (!Object.keys(sum.packed).length) return { ok: false, error: 'Scan at least one item first.' };
-  var firstConfirm = s.Phase === 'Packing';
-  if (s.Phase === 'Packing') setCell(st, s, 'Phase', 'Out');
-  if (!s.PackedAt) setCell(st, s, 'PackedAt', new Date());
-  if (firstConfirm) { try { sendPackedEmail(s, table('Items'), scans, me); } catch (e) { console.error(e); } }
+  var done = emailsOf(s.PackDone);
+  if (done.indexOf(me.email) === -1) { done.push(me.email); setCell(st, s, 'PackDone', done.join(', ')); }
+  if (s.Phase === 'Packing') {
+    // someone else is still scanning: wait for them unless this person says everyone is done
+    var waiting = stillPacking(s, scans, done, me.email);
+    if (waiting.length && !b.force) return { waiting: waiting.map(function (e) { return first_(nameOf(e)); }) };
+    goOut(st, s, scans, me);
+    return {};
+  }
+  // already out: items scanned after the gear out email go in a short follow up
+  if (s.Phase === 'Out') sendLateItems(st, s, scans, me);
   return {};
+}
+function goOut(st, s, scans, me) {
+  setCell(st, s, 'Phase', 'Out');
+  if (!s.PackedAt) setCell(st, s, 'PackedAt', new Date());
+  setCell(st, s, 'UpdateSentAt', new Date());
+  try { sendPackedEmail(s, table('Items'), scans, me); } catch (e) { console.error(e); }
+}
+function sendLateItems(st, s, scans, me) {
+  var since = Math.max(s.PackedAt instanceof Date ? s.PackedAt.getTime() : 0, s.UpdateSentAt instanceof Date ? s.UpdateSentAt.getTime() : 0);
+  var sum = sessionSummary(s, scans), late = {};
+  Object.keys(sum.packed).forEach(function (k) { if (new Date(sum.packed[k].at).getTime() > since) late[k] = sum.packed[k]; });
+  if (!Object.keys(late).length) return;
+  setCell(st, s, 'UpdateSentAt', new Date());
+  try {
+    var e = packedEmailHtml(s, itemMap(table('Items')), { packed: late, typed: sum.typed }, me, null, 'ADDED AFTER PACKING');
+    MailApp.sendEmail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Added after packing · ' + s.ShootName + ' · ' + e.count + (e.count === 1 ? ' item' : ' items'), htmlBody: e.html, name: 'EyeStudio Equipment Tracker' });
+  } catch (x) { console.error(x); }
 }
 
 function startCheck(me, b) {
@@ -590,6 +685,13 @@ function hourly() {
   if (nowD.getDate() === 1 && nowD.getHours() === 3) archiveOldScans();
   var st = table('Sessions'), scans = table('Scans');
   var now = Date.now();
+  // someone tapped Done packing but the other packer never did: once nobody has scanned for 30 minutes, the shoot goes out
+  st.rows.forEach(function (s) {
+    if (!s.SessionID || s.Phase !== 'Packing' || !emailsOf(s.PackDone).length) return;
+    var sid = String(s.SessionID), lastScan = 0;
+    scans.rows.forEach(function (r) { if (String(r.Session) === sid && r.Timestamp instanceof Date) lastScan = Math.max(lastScan, r.Timestamp.getTime()); });
+    if (now - lastScan > 30 * 6e4) { try { goOut(st, s, scans, { email: emailsOf(s.PackDone)[0] }); } catch (e) { console.error(e); } }
+  });
   st.rows.forEach(function (s) {
     if (!s.SessionID || s.Phase === 'Closed') return;
     var due = dueTime(s);
@@ -720,7 +822,7 @@ function whoLine(verb, rec) {
 function teamNames(s) { return String(s.Team || '').split(',').map(function (e) { return nameOf(e.trim()); }).filter(String).join(', '); }
 
 /** Email when packing is confirmed: what went out, grouped by type, with who packed each item. */
-function packedEmailHtml(s, m, sum, me, T) {
+function packedEmailHtml(s, m, sum, me, T, eyebrow) {
   T = T || MAIL_DARK;
   var codes = Object.keys(sum.packed);
   var groups = {};
@@ -728,7 +830,7 @@ function packedEmailHtml(s, m, sum, me, T) {
   var when = Utilities.formatDate(s.PackedAt instanceof Date ? s.PackedAt : new Date(), 'Asia/Dubai', 'EEE d MMM, HH:mm');
   var typed = codes.filter(function (k) { return sum.packed[k].typed; });
   var packers = codes.map(function (k) { return nameOf(sum.packed[k].by); }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }).join(', ') || nameOf(me.email);
-  var inner = mailHead(T, 'GEAR IS OUT', T.yellow, s.ShootName,
+  var inner = mailHead(T, eyebrow || 'GEAR IS OUT', T.yellow, s.ShootName,
     codes.length + ' items · packed by ' + esc(packers) + ' · ' + when + '<br>Shoot ' + dateOnly(s.ShootDate) + ' · Team: ' + esc(teamNames(s))) +
     mailTypedNote(T, typed, sum);
   var ordered = [], headAt = {};
