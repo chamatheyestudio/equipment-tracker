@@ -366,3 +366,9 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .tabbar button.on .tabdot { left: 22px; }
 @media (prefers-reduced-motion: reduce) { .tabbar button { transition: none; } }
 .stepno { flex: none; width: 26px; height: 26px; border-radius: 13px; background: rgba(var(--ret-rgb, 167, 139, 250), .18); color: var(--ret); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 350px) { .tabbar button { gap: 4px; font-size: 12px; } .tabbar button.on { flex: 2.8; } }
+/* camera blocked or busy: clear the scan frame and keep the message clear of the top chips and the panel */
+.cam-msg { padding: 92px 24px 44px; gap: 8px; background: rgba(11, 12, 17, .88); }
+.cam-msg .circ { width: 40px; height: 40px; }
+.cam-msg .small { line-height: 1.35; }
+.cam:has(.cam-msg:not([hidden])) .frame, .cam:has(.cam-msg:not([hidden])) .zoom-btn { display: none; }
