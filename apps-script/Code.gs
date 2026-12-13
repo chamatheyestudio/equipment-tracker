@@ -1222,11 +1222,12 @@ function checkReportHtml(c, m, d, n, T, full) {
   inner += mailTypedNote(T, typed);
   if (d.newMissing.length) inner += mailSection(T, 'Not found', T.red, d.newMissing.length) +
     checkRows(T, m, d.newMissing, function (k) { return { color: T.red, who: sinceLabel(m[k]) }; });
-  if (problems.length) inner += mailSection(T, 'Problems', T.red, problems.length) +
+  // problems go last, after everything else (and after the full list in the PDF)
+  var probHtml = problems.length ? mailSection(T, 'Problems', T.red, problems.length) +
     checkRows(T, m, problems, function (k) {
       var again = d.prevSeen[k] && d.prevSeen[k].problem;
       return { color: T.red, note: problemHtml(T, d.seen[k].problem) + (again ? ' · also on ' + esc(dayLabel(d.prev.Date)) : ''), noteColor: T.red, who: first_(nameOf(d.seen[k].by)) };
-    });
+    }) : '';
   if (found.length) inner += mailSection(T, 'Found again', T.green, found.length) +
     checkRows(T, m, found, function (k) { return { color: T.green, who: first_(nameOf(d.seen[k].by)), note: 'Was missing, now back in' }; });
   var backin = Object.keys(d.backin || {}).sort(num);
@@ -1258,6 +1259,7 @@ function checkReportHtml(c, m, d, n, T, full) {
       return { color: T.red, who: 'Not found', whoColor: T.red, note: d.stillMissing.indexOf(k) > -1 ? 'Missing from before' : '' };
     }, function (k, i) { return headAt[i] || ''; });
   }
+  inner += probHtml;
   inner += checkFoot(T, 'EyeStudio Equipment Tracker · Check ' + esc(c.CheckID));
   return mailShell(T, inner, (bad ? bad + ' not found' : 'All accounted for') + '. ' + n.seen + ' checked, ' + n.onShoot + ' on shoots' + (problems.length ? ', ' + problems.length + ' with problems' : '') + '.');
 }
