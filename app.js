@@ -492,7 +492,7 @@
     renderSheet();
   }
 
-  function saveTyped() {
+  function saveTyped(action) {
     var t = S.sheet; if (!t) return;
     t.code = norm(($('#tid') || {}).value || t.code);
     var fail = function (msg) { t.err = msg; renderSheet(); feedback('bad'); };
@@ -505,6 +505,7 @@
       haptic(); feedback('good');
       enqueue({ type: 'checkScan', body: { checkId: ck.id, itemId: t.code, clientId: uid(), typed: true, reason: t.reason } });
       S.sheet = null; renderSheet();
+      if (action === 'damaged') { openProblem(ck.id, t.code); renderScanPanel(); return; }
       toast({ title: t.code + ' typed in', sub: ti.name + (/sticker/i.test(t.reason) ? ' \u00b7 on the reprint list' : ''), kind: 'warn', ms: 3000 });
       renderScanPanel(); return;
     }
@@ -518,6 +519,7 @@
     haptic(); feedback('good');
     enqueue({ type: 'scan', body: { sessionId: s.id, itemId: t.code, mode: mode, clientId: uid(), typed: true, reason: t.reason } });
     S.sheet = null; renderSheet();
+    if (action === 'damaged' && mode === 'check') { openDamaged(s.id, t.code); renderScanPanel(); return; }
     toast({ title: t.code + ' typed in', sub: (r.item.name || '') + (/sticker/i.test(t.reason) ? ' \u00b7 on the reprint list' : ''), kind: 'warn', ms: 3000 });
     renderScanPanel();
   }
@@ -1549,7 +1551,9 @@
         '<p class="sec" style="margin-top:14px">Why are you typing it?</p><div style="display:flex;flex-wrap:wrap;gap:8px">' +
         ['Sticker missing', 'Sticker damaged', 'Sticker won\u2019t scan'].map(function (r) { return '<button class="pill press' + (sh.reason === r ? ' on' : '') + '" data-act="type-reason" data-r="' + esc(r) + '">' + (sh.reason === r ? ic('check', 16, 2.4) : '') + esc(r) + '</button>'; }).join('') + '</div>' +
         '<p class="muted small" style="margin:10px 4px 0">It goes on the sticker reprint list.</p>' +
-        '<button class="cta press" style="margin-top:16px" data-act="type-save">' + (pk2 ? 'Add to this shoot' : au2 ? 'Mark as checked' : 'Mark as back') + '</button>';
+        (pk2 ? '<button class="cta press" style="margin-top:16px" data-act="type-save">Add to this shoot</button>' :
+          '<div style="display:flex;gap:10px;margin-top:16px"><button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="type-save" data-dmg="1">' + (au2 ? 'Problem' : 'Damaged') + '</button>' +
+          '<button class="cta press" style="flex:1" data-act="type-save">' + ic('check', 20, 2.6) + (au2 ? 'Checked' : 'Back in') + '</button></div>');
       root.innerHTML = '<div class="scrim" data-act="close-sheet"></div><div class="sheet glass" role="dialog" aria-modal="true">' + h + '</div>';
       var tin = $('#tid');
       tin.oninput = function () {
@@ -1718,7 +1722,7 @@
       case 'confirm-add': confirmScan('add'); break;
       case 'type-open': S.sheet = { type: 'typein', code: '', reason: '', err: '' }; renderSheet(); break;
       case 'type-reason': S.sheet.code = ($('#tid') || {}).value || S.sheet.code; S.sheet.reason = el.dataset.r; S.sheet.err = ''; renderSheet(); break;
-      case 'type-save': saveTyped(); break;
+      case 'type-save': saveTyped(el.dataset.dmg ? 'damaged' : ''); break;
       case 'clear-reprint': {
         var ids = S.model.items.filter(function (x) { return x.reprint; }).map(function (x) { return x.id; });
         enqueue({ type: 'clearReprint', body: { ids: ids } }); render();
