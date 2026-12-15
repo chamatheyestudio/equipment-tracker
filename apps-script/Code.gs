@@ -658,7 +658,7 @@ function sendReport(s, items, scans) {
   var packed = Object.keys(sum.packed);
   var missing = packed.filter(function (k) { return !sum.back[k]; });
   var html = reportHtml(s, m, sum, MAIL_LIGHT);
-  var pdf = Utilities.newBlob(html, 'text/html', 'report.html').getAs('application/pdf')
+  var pdf = Utilities.newBlob(reportHtml(s, m, sum, MAIL_LIGHT, true), 'text/html', 'report.html').getAs('application/pdf')
     .setName(dateOnly(s.ShootDate) + ' ' + s.ShootName + ' report.pdf');
   var file = DriveApp.getFolderById(prop('REPORTS_FOLDER')).createFile(pdf);
   var subject = (missing.length ? missing.length + ' missing · ' : 'All back · ') + s.ShootName;
@@ -858,6 +858,26 @@ function liteRows(T, m, list, fn, head) {
       '<td valign="top" align="right" style="border-top:1px solid ' + T.line + ';padding:9px 0 9px 8px;white-space:nowrap;font-size:12px;color:' + T.muted + '">' + esc(l.who || '') + '</td></tr>';
   }).join('') + '<tr><td colspan="3" style="border-top:1px solid ' + T.line + ';font-size:1px;line-height:1px">&nbsp;</td></tr></table>';
 }
+/** A list split by type. fold: each type is a dropdown (closed) in the email; mail apps that cannot fold show it open. */
+function liteGrouped(T, m, codes, fn, fold) {
+  var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
+  var groups = {};
+  codes.forEach(function (k) { var c = (m[k] && m[k].Category) || 'Miscellaneous'; if (CAT_ORDER.indexOf(c) === -1) c = 'Miscellaneous'; (groups[c] = groups[c] || []).push(k); });
+  var out = '';
+  CAT_ORDER.forEach(function (c) {
+    if (!groups[c]) return;
+    var list = groups[c].sort(num);
+    var flag = list.some(function (k) { return (fn(k) || {}).note; });
+    var label = esc(CAT_NAMES[c] || c) + ' <span style="color:' + T.muted + ';font-weight:normal">(' + list.length + ')</span>' + (flag ? ' <span style="color:' + T.red + ';font-weight:normal">· needs a look</span>' : '');
+    if (fold) {
+      out += '<details style="border-top:1px solid ' + T.line + '"' + (flag ? ' open' : '') + '><summary style="' + LF + 'cursor:pointer;padding:12px 0;font-size:14px;font-weight:bold;color:' + T.text + '">' + label + '</summary>' +
+        liteRows(T, m, list, fn) + '</details>';
+    } else {
+      out += '<div style="' + LF + 'padding:14px 0 4px;font-size:13px;font-weight:bold;color:' + T.text + '">' + label + '</div>' + liteRows(T, m, list, fn);
+    }
+  });
+  return out + (fold ? '<div style="border-top:1px solid ' + T.line + ';font-size:1px;line-height:1px">&nbsp;</div>' : '');
+}
 function liteFoot(T, txt) { return '<div style="' + LF + 'color:' + T.muted + ';font-size:11px;margin:30px 0 0">' + txt + '</div>'; }
 function liteList(names) { return names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join(''); }
 function shootMeta(s) { var team = teamNames(s); return 'Shoot on ' + esc(dayLabel(s.ShootDate)) + (team ? ' · Team: ' + esc(team) : ''); }
@@ -868,8 +888,6 @@ function packedEmailHtml(s, m, sum, me, T, eyebrow) {
   var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
   var late = !!eyebrow;
   var codes = Object.keys(sum.packed);
-  var groups = {};
-  codes.forEach(function (k) { var c = (m[k] && m[k].Category) || 'Miscellaneous'; if (CAT_ORDER.indexOf(c) === -1) c = 'Miscellaneous'; (groups[c] = groups[c] || []).push(k); });
   var when = Utilities.formatDate(s.PackedAt instanceof Date && !late ? s.PackedAt : new Date(), 'Asia/Dubai', "EEE d MMM 'at' HH:mm");
   var typed = codes.filter(function (k) { return sum.packed[k].typed; }).sort(num);
   var packerList = codes.map(function (k) { return nameOf(sum.packed[k].by); }).filter(function (n, i, a) { return n && a.indexOf(n) === i; });
@@ -880,22 +898,15 @@ function packedEmailHtml(s, m, sum, me, T, eyebrow) {
     liteAnswer(T, T.violet, late ? n + ' more' + items + (n === 1 ? ' was' : ' were') + ' added after packing.' : n + items + ' went out for this shoot.', 'Packed by ' + esc(packers) + ', ' + when + '.');
   if (typed.length) inner += liteSection(T, 'Stickers to fix', T.yellow, typed.length, 'Typed in by hand because the sticker was missing, damaged or would not scan. These need new stickers.') +
     liteRows(T, m, typed, function (k) { return { color: T.yellow, note: esc(sum.packed[k].typed), who: nameOf(sum.packed[k].by) }; });
-  var ordered = [], headAt = {};
-  CAT_ORDER.forEach(function (c) {
-    if (!groups[c]) return;
-    var list = groups[c].sort(num);
-    headAt[ordered.length] = esc(CAT_NAMES[c] || c) + ' <span style="color:' + T.muted + ';font-weight:normal">(' + list.length + ')</span>';
-    ordered = ordered.concat(list);
-  });
-  inner += liteSection(T, late ? 'Added' : 'What went out', null, n) +
-    liteRows(T, m, ordered, function (k) { return { who: packerList.length > 1 ? nameOf(sum.packed[k].by) : '' }; }, function (k, i) { return headAt[i] || ''; });
+  inner += liteSection(T, late ? 'Added' : 'What went out', null, n, 'Tap a type to see its items.') +
+    liteGrouped(T, m, codes, function (k) { return { who: packerList.length > 1 ? nameOf(sum.packed[k].by) : '' }; }, true);
   if (!late) inner += '<div style="' + LF + 'font-size:14px;line-height:1.6;color:' + T.muted + ';margin:26px 0 0">After the shoot, open the Equipment Tracker and tap Check gear back. If it is not checked back within a day, a reminder goes out.</div>';
   inner += liteFoot(T, 'EyeStudio Equipment Tracker · Shoot ' + esc(s.SessionID));
   return { html: liteShell(T, inner, n + items + ' packed by ' + packers + (typed.length ? '. ' + typed.length + ' typed in by hand.' : '')), count: n };
 }
 
 /** Report when a shoot is closed: the answer first, then missing, damaged, extra and stickers to fix. No full list. */
-function reportHtml(s, m, sum, T) {
+function reportHtml(s, m, sum, T, forPdf) {
   T = T || MAIL_LIGHT;
   var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
   var packed = Object.keys(sum.packed).sort(num);
@@ -919,6 +930,11 @@ function reportHtml(s, m, sum, T) {
     liteRows(T, m, extra, function (k) { return { who: nameOf(sum.extra[k].by) }; });
   if (typed.length) inner += liteSection(T, 'Stickers to fix', T.yellow, typed.length, 'Typed in by hand because the sticker was missing, damaged or would not scan. These need new stickers.') +
     liteRows(T, m, typed, function (k) { var t = sum.typed[k]; return { color: T.yellow, note: esc(t.reason) + ' · at ' + t.step, who: nameOf(t.by) }; });
+  if (back.length) {
+    var checkers = back.map(function (k) { return sum.back[k].by; }).filter(function (e, i, a) { return e && a.indexOf(e) === i; });
+    inner += liteSection(T, 'What came back', null, back.length, 'Everything packed for this shoot that was checked back' + (checkers.length === 1 ? ' by ' + esc(nameOf(checkers[0])) : '') + '.' + (forPdf ? '' : ' Tap a type to see its items.')) +
+      liteGrouped(T, m, back, function (k) { return { color: sum.damaged[k] ? T.red : '', note: sum.damaged[k] ? 'Damaged' : '', noteColor: T.red, who: checkers.length > 1 ? nameOf(sum.back[k].by) : '' }; }, !forPdf);
+  }
   inner += liteFoot(T, 'EyeStudio Equipment Tracker · Shoot ' + esc(s.SessionID));
   return liteShell(T, inner, (missing.length ? items(missing.length) + ' missing' : 'All back') + '. ' + back.length + ' of ' + packed.length + ' back' + (dmg.length ? ', ' + dmg.length + ' damaged' : '') + '.');
 }
