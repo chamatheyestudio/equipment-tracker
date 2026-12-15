@@ -657,9 +657,8 @@ function sendReport(s, items, scans) {
   var sum = sessionSummary(s, scans);
   var packed = Object.keys(sum.packed);
   var missing = packed.filter(function (k) { return !sum.back[k]; });
-  var html = reportHtml(s, m, sum, MAIL_DARK);
-  var printHtml = reportHtml(s, m, sum, MAIL_DARK, true);
-  var pdf = Utilities.newBlob(printHtml, 'text/html', 'report.html').getAs('application/pdf')
+  var html = reportHtml(s, m, sum, MAIL_LIGHT);
+  var pdf = Utilities.newBlob(html, 'text/html', 'report.html').getAs('application/pdf')
     .setName(dateOnly(s.ShootDate) + ' ' + s.ShootName + ' report.pdf');
   var file = DriveApp.getFolderById(prop('REPORTS_FOLDER')).createFile(pdf);
   var subject = (missing.length ? missing.length + ' missing · ' : 'All back · ') + s.ShootName;
@@ -821,33 +820,83 @@ function whoLine(verb, rec) {
 }
 function teamNames(s) { return String(s.Team || '').split(',').map(function (e) { return nameOf(e.trim()); }).filter(String).join(', '); }
 
-/** Email when packing is confirmed: what went out, grouped by type, with who packed each item. */
+/* Light, plain layout shared by the shoot emails and reports: the answer first, then only what needs a look. */
+var LF = 'font-family:-apple-system,Helvetica,Arial,sans-serif;';
+function liteShell(T, inner, pre) {
+  return (pre ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0">' + esc(pre) + '</div>' : '') +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="' + T.bg + '" style="background:' + T.bg + '"><tr><td align="center" style="padding:24px 16px 32px">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;' + LF + 'color:' + T.text + ';font-size:15px;line-height:1.5"><tr><td>' + inner + '</td></tr></table></td></tr></table>';
+}
+function liteHead(T, eyebrow, title, meta) {
+  return '<div style="' + LF + 'font-size:11px;font-weight:bold;letter-spacing:.12em;color:' + T.violet + '">' + esc(eyebrow) + '</div>' +
+    '<div style="' + LF + 'font-size:26px;font-weight:bold;margin:6px 0 4px;color:' + T.text + '">' + esc(title) + '</div>' +
+    '<div style="' + LF + 'font-size:14px;color:' + T.muted + ';margin:0 0 18px">' + meta + '</div>';
+}
+function liteAnswer(T, color, big, sub) {
+  return '<div style="' + LF + 'border-left:4px solid ' + color + ';padding:4px 0 4px 14px;margin:0 0 18px">' +
+    '<div style="font-size:18px;font-weight:bold;color:' + color + '">' + big + '</div>' +
+    (sub ? '<div style="font-size:14px;color:' + T.muted + ';margin-top:3px">' + sub + '</div>' : '') + '</div>';
+}
+function liteTiles(T, tiles) {
+  var w = Math.floor(100 / tiles.length) + '%';
+  return '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr>' + tiles.map(function (t) {
+    return '<td width="' + w + '" align="center" style="border:1px solid ' + T.line + ';padding:12px 4px"><div style="' + LF + 'font-size:24px;font-weight:bold;color:' + t[2] + '">' + t[0] + '</div><div style="' + LF + 'font-size:12px;margin-top:2px;color:' + T.muted + '">' + t[1] + '</div></td>';
+  }).join('') + '</tr></table>';
+}
+function liteSection(T, title, color, count, why) {
+  return '<div style="' + LF + 'margin:30px 0 4px;font-size:17px;font-weight:bold;color:' + (color || T.text) + '">' + esc(title) + (count !== undefined ? ' <span style="color:' + T.muted + ';font-weight:normal">(' + count + ')</span>' : '') + '</div>' +
+    (why ? '<div style="' + LF + 'font-size:13px;line-height:1.5;color:' + T.muted + ';margin:0 0 8px">' + why + '</div>' : '');
+}
+/** fn(k) gives { color, note, noteColor, who }; head(k, i) gives a small group heading before a row. */
+function liteRows(T, m, list, fn, head) {
+  return '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;' + LF + '">' + list.map(function (k, i) {
+    var l = fn(k) || {}, h = head ? head(k, i) : '';
+    return (h ? '<tr><td colspan="3" style="padding:' + (i ? 14 : 4) + 'px 0 4px;font-size:13px;font-weight:bold;color:' + T.text + '">' + h + '</td></tr>' : '') +
+      '<tr><td valign="top" style="border-top:1px solid ' + T.line + ';padding:9px 10px 9px 0;width:52px;font-size:13px;font-weight:bold;color:' + (l.color || T.text) + '">' + esc(k) + '</td>' +
+      '<td valign="top" style="border-top:1px solid ' + T.line + ';padding:9px 8px;font-size:14px;line-height:1.45;color:' + T.text + '">' + esc((m[k] || {}).Name || 'Unknown item') +
+      (l.note ? '<div style="font-size:13px;margin-top:2px;color:' + (l.noteColor || T.muted) + '">' + l.note + '</div>' : '') + '</td>' +
+      '<td valign="top" align="right" style="border-top:1px solid ' + T.line + ';padding:9px 0 9px 8px;white-space:nowrap;font-size:12px;color:' + T.muted + '">' + esc(l.who || '') + '</td></tr>';
+  }).join('') + '<tr><td colspan="3" style="border-top:1px solid ' + T.line + ';font-size:1px;line-height:1px">&nbsp;</td></tr></table>';
+}
+function liteFoot(T, txt) { return '<div style="' + LF + 'color:' + T.muted + ';font-size:11px;margin:30px 0 0">' + txt + '</div>'; }
+function liteList(names) { return names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join(''); }
+function shootMeta(s) { var team = teamNames(s); return 'Shoot on ' + esc(dayLabel(s.ShootDate)) + (team ? ' · Team: ' + esc(team) : ''); }
+
+/** Email when packing is confirmed: one line saying what went out, stickers to fix, then the list by type. */
 function packedEmailHtml(s, m, sum, me, T, eyebrow) {
-  T = T || MAIL_DARK;
+  T = T || MAIL_LIGHT;
+  var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
+  var late = !!eyebrow;
   var codes = Object.keys(sum.packed);
   var groups = {};
   codes.forEach(function (k) { var c = (m[k] && m[k].Category) || 'Miscellaneous'; if (CAT_ORDER.indexOf(c) === -1) c = 'Miscellaneous'; (groups[c] = groups[c] || []).push(k); });
-  var when = Utilities.formatDate(s.PackedAt instanceof Date ? s.PackedAt : new Date(), 'Asia/Dubai', 'EEE d MMM, HH:mm');
-  var typed = codes.filter(function (k) { return sum.packed[k].typed; });
-  var packers = codes.map(function (k) { return nameOf(sum.packed[k].by); }).filter(function (n, i, a) { return n && a.indexOf(n) === i; }).join(', ') || nameOf(me.email);
-  var inner = mailHead(T, eyebrow || 'GEAR IS OUT', T.yellow, s.ShootName,
-    codes.length + ' items · packed by ' + esc(packers) + ' · ' + when + '<br>Shoot ' + dateOnly(s.ShootDate) + ' · Team: ' + esc(teamNames(s))) +
-    mailTypedNote(T, typed, sum);
+  var when = Utilities.formatDate(s.PackedAt instanceof Date && !late ? s.PackedAt : new Date(), 'Asia/Dubai', "EEE d MMM 'at' HH:mm");
+  var typed = codes.filter(function (k) { return sum.packed[k].typed; }).sort(num);
+  var packerList = codes.map(function (k) { return nameOf(sum.packed[k].by); }).filter(function (n, i, a) { return n && a.indexOf(n) === i; });
+  if (!packerList.length) packerList = [nameOf(me.email)];
+  var packers = liteList(packerList);
+  var n = codes.length, items = n === 1 ? ' item' : ' items';
+  var inner = liteHead(T, late ? 'ADDED AFTER PACKING' : 'GEAR OUT', s.ShootName, shootMeta(s)) +
+    liteAnswer(T, T.violet, late ? n + ' more' + items + (n === 1 ? ' was' : ' were') + ' added after packing.' : n + items + ' went out for this shoot.', 'Packed by ' + esc(packers) + ', ' + when + '.');
+  if (typed.length) inner += liteSection(T, 'Stickers to fix', T.yellow, typed.length, 'Typed in by hand because the sticker was missing, damaged or would not scan. These need new stickers.') +
+    liteRows(T, m, typed, function (k) { return { color: T.yellow, note: esc(sum.packed[k].typed), who: nameOf(sum.packed[k].by) }; });
   var ordered = [], headAt = {};
   CAT_ORDER.forEach(function (c) {
     if (!groups[c]) return;
-    var list = groups[c].sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); });
-    headAt[ordered.length] = esc((CAT_NAMES[c] || c).toUpperCase()) + ' · ' + list.length;
+    var list = groups[c].sort(num);
+    headAt[ordered.length] = esc(CAT_NAMES[c] || c) + ' <span style="color:' + T.muted + ';font-weight:normal">(' + list.length + ')</span>';
     ordered = ordered.concat(list);
   });
-  inner += '<div style="height:20px"></div>' + mailItems(T, m, ordered, T.yellow, function (k) { return whoLine('', sum.packed[k]); }, function (k, i) { return headAt[i] || ''; });
-  inner += '<div style="color:' + T.muted + ';font-size:14px;line-height:1.6;margin:36px 4px 0">After the shoot, open the Equipment Tracker and tap Check gear back. A reminder goes out if it is not checked back within 24 hours.</div>' +
-    '<div style="color:' + T.muted + ';opacity:.6;font-size:11px;margin:28px 4px 0">EyeStudio Equipment Tracker · Shoot ' + esc(s.SessionID) + '</div>';
-  return { html: mailShell(T, inner, codes.length + ' items packed by ' + packers + (typed.length ? '. ' + typed.length + ' typed in by hand.' : '')), count: codes.length };
+  inner += liteSection(T, late ? 'Added' : 'What went out', null, n) +
+    liteRows(T, m, ordered, function (k) { return { who: packerList.length > 1 ? nameOf(sum.packed[k].by) : '' }; }, function (k, i) { return headAt[i] || ''; });
+  if (!late) inner += '<div style="' + LF + 'font-size:14px;line-height:1.6;color:' + T.muted + ';margin:26px 0 0">After the shoot, open the Equipment Tracker and tap Check gear back. If it is not checked back within a day, a reminder goes out.</div>';
+  inner += liteFoot(T, 'EyeStudio Equipment Tracker · Shoot ' + esc(s.SessionID));
+  return { html: liteShell(T, inner, n + items + ' packed by ' + packers + (typed.length ? '. ' + typed.length + ' typed in by hand.' : '')), count: n };
 }
 
-/** Report when a shoot is closed: missing first, then damaged, extra and back, with who handled each item. */
-function reportHtml(s, m, sum, T, full) {
+/** Report when a shoot is closed: the answer first, then missing, damaged, extra and stickers to fix. No full list. */
+function reportHtml(s, m, sum, T) {
+  T = T || MAIL_LIGHT;
   var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
   var packed = Object.keys(sum.packed).sort(num);
   var back = packed.filter(function (k) { return sum.back[k]; });
@@ -855,25 +904,23 @@ function reportHtml(s, m, sum, T, full) {
   var extra = Object.keys(sum.extra).sort(num);
   var dmg = Object.keys(sum.damaged).sort(num);
   var typed = Object.keys(sum.typed).sort(num);
-  var closed = s.ClosedAt ? Utilities.formatDate(new Date(s.ClosedAt), 'Asia/Dubai', 'EEE d MMM, HH:mm') : '';
-  function tile(n, label, color) {
-    return '<td width="20%" align="center" style="padding:18px 2px 16px"><div style="font-size:24px;line-height:1.1;font-weight:bold;color:' + color + '">' + n + '</div><div style="font-size:12px;margin-top:6px;color:' + T.muted + '">' + label + '</div></td>';
-  }
-  var inner = mailHead(T, missing.length ? 'SHOOT CLOSED · ' + missing.length + ' MISSING' : 'SHOOT CLOSED · ALL BACK', missing.length ? T.red : T.violet, s.ShootName,
-    'Closed by ' + esc(nameOf(s.ClosedBy)) + ' · ' + closed + '<br>Shoot ' + dateOnly(s.ShootDate) + ' · Team: ' + esc(teamNames(s))) +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="' + T.card + '" style="background:' + T.card + ';border-radius:16px"><tr>' +
-    tile(packed.length, 'packed', T.text) + tile(back.length, 'back', T.violet) + tile(missing.length, 'missing', missing.length ? T.red : T.muted) +
-    tile(dmg.length, 'damaged', dmg.length ? T.red : T.muted) + tile(extra.length, 'extra', T.muted) + '</tr></table>' +
-    '';
-  if (missing.length) inner += mailSection(T, 'Missing', T.red, missing.length) + mailItems(T, m, missing, T.red, function (k) { return whoLine('packed by', sum.packed[k]); });
-  if (dmg.length) inner += mailSection(T, 'Damaged', T.red, dmg.length) + mailItems(T, m, dmg, T.red, function (k) { return { note: String(sum.damaged[k]).replace(/\s*\(by [^)]*\)/, ''), who: sum.damagedBy[k] ? nameOf(sum.damagedBy[k]) : '' }; });
-  if (extra.length) inner += mailSection(T, 'Extra, not packed for this shoot', null, extra.length) + mailItems(T, m, extra, T.muted, function (k) { return whoLine('found by', sum.extra[k]); });
-  var typedBack = back.filter(function (k) { return sum.back[k].typed; });
-  if (typedBack.length && !full) inner += mailSection(T, 'Typed in at check back', T.yellow, typedBack.length) + mailItems(T, m, typedBack, T.yellow, function (k) { return whoLine('', sum.back[k]); });
-  if (full) inner += mailSection(T, 'Back', T.violet, back.length) + mailItems(T, m, back, T.violet, function (k) { return whoLine('', sum.back[k]); });
-  else inner += '<div style="background:' + T.card + ';border-radius:16px;padding:14px 16px;margin:28px 0 0;font-size:14px;line-height:1.5;color:' + T.muted + '"><b style="color:' + T.violet + '">' + back.length + ' of ' + packed.length + ' back.</b> The full list with who checked each item back is in the attached PDF.</div>';
-  inner += '<div style="color:' + T.muted + ';opacity:.6;font-size:11px;margin:36px 4px 0">EyeStudio Equipment Tracker · Shoot ' + esc(s.SessionID) + '</div>';
-  return mailShell(T, inner, (missing.length ? missing.length + ' missing' : 'All back') + '. ' + back.length + ' of ' + packed.length + ' back' + (dmg.length ? ', ' + dmg.length + ' damaged' : '') + (extra.length ? ', ' + extra.length + ' extra' : '') + '. Closed by ' + nameOf(s.ClosedBy) + '.');
+  var closed = Utilities.formatDate(s.ClosedAt ? new Date(s.ClosedAt) : new Date(), 'Asia/Dubai', "EEE d MMM 'at' HH:mm");
+  var items = function (x) { return x + (x === 1 ? ' item' : ' items'); };
+  var inner = liteHead(T, 'SHOOT CLOSED', s.ShootName, shootMeta(s)) +
+    liteAnswer(T, missing.length ? T.red : T.green,
+      missing.length ? items(missing.length) + (missing.length === 1 ? ' is' : ' are') + ' missing.' : (packed.length === 1 ? 'The 1 item is back.' : 'All ' + packed.length + ' items are back.'),
+      back.length + ' of ' + packed.length + ' checked back' + (dmg.length ? ', ' + dmg.length + ' damaged' : '') + '. Closed by ' + esc(nameOf(s.ClosedBy)) + ', ' + closed + '.') +
+    liteTiles(T, [[packed.length, 'Packed', T.text], [back.length, 'Back', T.violet], [missing.length, 'Missing', missing.length ? T.red : T.muted], [dmg.length, 'Damaged', dmg.length ? T.red : T.muted]]);
+  if (missing.length) inner += liteSection(T, 'Missing', T.red, missing.length, 'Packed for this shoot but not checked back. Please look for these.') +
+    liteRows(T, m, missing, function (k) { return { color: T.red, who: 'Packed by ' + nameOf(sum.packed[k].by) }; });
+  if (dmg.length) inner += liteSection(T, 'Damaged', T.red, dmg.length, 'Marked as damaged when checked back.') +
+    liteRows(T, m, dmg, function (k) { return { color: T.red, note: problemHtml(T, String(sum.damaged[k]).replace(/^Damaged\s*$/, '')), noteColor: T.muted, who: sum.damagedBy[k] ? nameOf(sum.damagedBy[k]) : '' }; });
+  if (extra.length) inner += liteSection(T, 'Came back extra', null, extra.length, 'Checked back with this shoot but not packed for it.') +
+    liteRows(T, m, extra, function (k) { return { who: nameOf(sum.extra[k].by) }; });
+  if (typed.length) inner += liteSection(T, 'Stickers to fix', T.yellow, typed.length, 'Typed in by hand because the sticker was missing, damaged or would not scan. These need new stickers.') +
+    liteRows(T, m, typed, function (k) { var t = sum.typed[k]; return { color: T.yellow, note: esc(t.reason) + ' · at ' + t.step, who: nameOf(t.by) }; });
+  inner += liteFoot(T, 'EyeStudio Equipment Tracker · Shoot ' + esc(s.SessionID));
+  return liteShell(T, inner, (missing.length ? items(missing.length) + ' missing' : 'All back') + '. ' + back.length + ' of ' + packed.length + ' back' + (dmg.length ? ', ' + dmg.length + ' damaged' : '') + '.');
 }
 
 function sendPackedEmail(s, items, scans, me) {
@@ -910,7 +957,7 @@ function checkSummaries(ids, scans) {
     var sid = String(r.Session), d = String(r.Direction);
     if (d === 'SEEN' && out[sid]) {
       var m = String(r.Method || '');
-      out[sid].seen[norm(r.Item)] = { by: r.ScannedBy, at: iso(r.Timestamp), typed: m.indexOf('Typed') === 0 ? m.replace(/^Typed:\s*/, '') : '', problem: truthy(r.Damaged) ? String(r.Note || 'Problem') : '' };
+      out[sid].seen[norm(r.Item)] = { by: r.ScannedBy, at: iso(r.Timestamp), typed: m.indexOf('Typed') === 0 ? m.replace(/^Typed:\s*/, '') : '', problem: truthy(r.Damaged) ? String(r.Note || 'Problem') : '', auto: m.indexOf('Auto') === 0 };
     }
     if (d === 'IN') {
       var f = String(r.Note || '').match(/^(Found in|Back in from) the equipment check (W\S+)$/);
@@ -918,6 +965,55 @@ function checkSummaries(ids, scans) {
     }
   });
   return out;
+}
+
+/** Items that have not left the office since the last finished check count as checked on their own:
+ *  seen in that check (with no problem), no packing scan since, and still In. Scanning one still records a real tick. */
+function autoSeen(c, scans, items) {
+  var id = String(c.CheckID);
+  var prev = checkTable().rows.filter(function (r) { return r.Status === 'Done' && String(r.CheckID) !== id && r.DoneAt instanceof Date; })
+    .sort(function (a, z) { return z.DoneAt.getTime() - a.DoneAt.getTime(); })[0];
+  if (!prev) return {};
+  // the first check of each month is a full check: everything gets scanned again
+  if (fullCheck(c, prev)) return {};
+  var want = {}; want[String(prev.CheckID)] = 1;
+  var prevSeen = checkSummaries(want, scans)[String(prev.CheckID)].seen;
+  var lastOut = {};
+  scans.rows.forEach(function (r) {
+    if (String(r.Direction) !== 'OUT' || !(r.Timestamp instanceof Date)) return;
+    var k = norm(r.Item); lastOut[k] = Math.max(lastOut[k] || 0, r.Timestamp.getTime());
+  });
+  var out = {}, since = prev.DoneAt.getTime();
+  items.rows.forEach(function (it) {
+    if (!it.ItemID || it.Status !== 'In' || it.Condition === 'Out of service') return;
+    var k = norm(it.ItemID), p = prevSeen[k];
+    if (!p || p.problem) return;
+    var seenAt = new Date(p.at).getTime() || since;
+    if (lastOut[k] && lastOut[k] >= Math.min(seenAt, since)) return;
+    out[k] = { by: '', at: iso(prev.DoneAt), typed: '', problem: '', auto: true, since: String(prev.CheckID) };
+  });
+  return out;
+}
+function monthOf(d) { return Utilities.formatDate(d instanceof Date ? d : new Date(d || Date.now()), 'Asia/Dubai', 'yyyy-MM'); }
+function fullCheck(c, prev) {
+  if (prev === undefined) {
+    var id = String(c.CheckID);
+    prev = checkTable().rows.filter(function (r) { return r.Status === 'Done' && String(r.CheckID) !== id && r.DoneAt instanceof Date; })
+      .sort(function (a, z) { return z.DoneAt.getTime() - a.DoneAt.getTime(); })[0];
+  }
+  return !prev || monthOf(c.Date) !== monthOf(prev.Date);
+}
+function withAuto(c, seen, scans, items) {
+  var a = autoSeen(c, scans, items);
+  Object.keys(a).forEach(function (k) { if (!seen[k]) seen[k] = a[k]; });
+  return seen;
+}
+function appendMany(t, objs) {
+  if (!objs.length) return;
+  var vals = objs.map(function (o) { return t.head.map(function (h) { return o[h] === undefined ? '' : o[h]; }); });
+  var start = t.sh.getLastRow() + 1;
+  t.sh.getRange(start, 1, vals.length, t.head.length).setValues(vals);
+  objs.forEach(function (o, i) { o._r = start + i; t.rows.push(o); });
 }
 
 function checkList(scans) {
@@ -929,13 +1025,15 @@ function checkList(scans) {
     var want = {};
     rows.forEach(function (r) { if (r.Status !== 'Done') want[String(r.CheckID)] = 1; });
     var sums = checkSummaries(want, scans);
+    var items = Object.keys(want).length ? table('Items') : null;
     return rows.map(function (r) {
       var id = String(r.CheckID), counts = {};
       try { counts = JSON.parse(r.Counts || '{}'); } catch (e) { }
       return {
         id: id, date: dateOnly(r.Date), people: emailsOf(r.People), status: String(r.Status || 'Planned'), createdBy: r.CreatedBy || '',
         startedAt: iso(r.StartedAt), doneAt: iso(r.DoneAt), doneBy: r.DoneBy || '', reportUrl: r.ReportUrl || '', counts: counts,
-        seen: sums[id] ? sums[id].seen : {}
+        seen: sums[id] ? (items ? withAuto(r, sums[id].seen, scans, items) : sums[id].seen) : {},
+        full: r.Status !== 'Done' ? fullCheck(r) : false
       };
     });
   } catch (e) { return []; }
@@ -1025,7 +1123,12 @@ function checkProblem(me, b) {
   var scans = table('Scans'), items = table('Items');
   var code = norm(b.itemId);
   var rows = scans.rows.filter(function (r) { return String(r.Session) === String(b.checkId) && String(r.Direction) === 'SEEN' && norm(r.Item) === code; });
-  if (!rows.length) return { ok: false, error: 'Scan the item first.' };
+  if (!rows.length) {
+    // an item counted on its own (not moved since the last check) gets its tick now, so the problem has a row
+    var ck = findCheck(checkTable(), b.checkId), a = autoSeen(ck, scans, items)[code];
+    if (!a || ck.Status === 'Done') return { ok: false, error: 'Scan the item first.' };
+    rows = [scanRow(scans, { item: code, session: String(b.checkId), dir: 'SEEN', by: me.email, method: 'Auto: not moved since ' + a.since })];
+  }
   var r = rows[rows.length - 1];
   var kind = PROBLEM_KINDS.indexOf(b.kind) > -1 ? b.kind : 'Something else';
   var text = String(b.note || '').trim().slice(0, 400);
@@ -1062,6 +1165,14 @@ function finishCheck(me, b) {
     .sort(function (a, z) { return iso(z.DoneAt).localeCompare(iso(a.DoneAt)); })[0];
   var want = {}; want[id] = 1; if (prev) want[String(prev.CheckID)] = 1;
   var sums = checkSummaries(want, scans), sum = sums[id], prevSum = prev ? sums[String(prev.CheckID)] : null;
+  // gear that has not left since the last check counts as here: store a tick for each, so the next check can build on it
+  var auto = autoSeen(c, scans, items), autoRows = [], now = new Date();
+  Object.keys(auto).forEach(function (k) {
+    if (sum.seen[k]) return;
+    sum.seen[k] = auto[k];
+    autoRows.push({ ScanID: Utilities.getUuid().slice(0, 8), Timestamp: now, Item: k, Session: id, Direction: 'SEEN', ScannedBy: '', Damaged: false, Note: '', ClientID: '', Method: 'Auto: not moved since ' + auto[k].since });
+  });
+  appendMany(scans, autoRows);
   var d = { seen: sum.seen, found: sum.found, backin: sum.backin, onShoot: [], newMissing: [], stillMissing: [], oos: [], prev: prev, prevSeen: prevSum ? prevSum.seen : {} };
   var shootName = {}, shootLate = {};
   st.rows.forEach(function (s) {
@@ -1088,7 +1199,8 @@ function finishCheck(me, b) {
   var counts = {
     total: items.rows.filter(function (r) { return r.ItemID; }).length, seen: seenK.length, onShoot: d.onShoot.length,
     notFound: d.newMissing.length, stillMissing: d.stillMissing.length, found: Object.keys(sum.found).length, oos: d.oos.length, backin: Object.keys(sum.backin).length,
-    problems: seenK.filter(function (k) { return sum.seen[k].problem; }).length, typed: seenK.filter(function (k) { return sum.seen[k].typed; }).length
+    problems: seenK.filter(function (k) { return sum.seen[k].problem; }).length, typed: seenK.filter(function (k) { return sum.seen[k].typed; }).length,
+    auto: seenK.filter(function (k) { return sum.seen[k].auto; }).length
   };
   setCell(t, c, 'Counts', JSON.stringify(counts));
   var url = makeCheckReport(c, items, d, counts);
@@ -1110,7 +1222,7 @@ function checkPeopleTo(c) { return testMode() ? ADMIN_EMAIL : emailsOf(c.People)
 function checkProgress(c) {
   var items = table('Items'), scans = table('Scans'), id = String(c.CheckID);
   var want = {}; want[id] = 1;
-  var seen = checkSummaries(want, scans)[id].seen, left = 0, total = 0, n = 0;
+  var seen = withAuto(c, checkSummaries(want, scans)[id].seen, scans, items), left = 0, total = 0, n = 0;
   items.rows.forEach(function (it) {
     if (!it.ItemID) return; total++;
     if (seen[norm(it.ItemID)]) n++; else if (it.Status !== 'Out') left++;
@@ -1310,7 +1422,7 @@ function checkReportSimple(c, m, d, n, T) {
   // the answer first, in one sentence
   h += '<div style="' + F + 'border-left:4px solid ' + (missing ? T.red : T.green) + ';padding:4px 0 4px 14px;margin:0 0 18px">' +
     '<div style="font-size:18px;font-weight:bold;color:' + (missing ? T.red : T.green) + '">' + (missing ? plural(missing, 'item is', 'items are') + ' missing.' : 'All ' + n.total + ' items are accounted for.') + '</div>' +
-    '<div style="font-size:14px;color:' + T.muted + ';margin-top:3px">' + n.seen + ' checked in the office' + (n.onShoot ? ', ' + n.onShoot + ' out on shoots' : '') + (problems.length ? ', ' + plural(problems.length, 'item needs', 'items need') + ' attention' : '') + '.</div></div>';
+    '<div style="font-size:14px;color:' + T.muted + ';margin-top:3px">' + n.seen + ' checked in the office' + (n.auto ? ' (' + n.auto + ' of them had not moved since the last check, so they were counted on their own)' : '') + (n.onShoot ? ', ' + n.onShoot + ' out on shoots' : '') + (problems.length ? ', ' + plural(problems.length, 'item needs', 'items need') + ' attention' : '') + '.</div></div>';
   h += '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"><tr>' +
     tile(n.seen, 'Checked', T.violet) + tile(n.onShoot, 'On shoots', T.text) + tile(missing, 'Missing', missing ? T.red : T.muted) + tile(problems.length, 'Need attention', problems.length ? T.red : T.muted) + '</tr></table>';
 

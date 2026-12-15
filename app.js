@@ -336,7 +336,7 @@
       }
       case 'cancelCheck': m.checks = (m.checks || []).filter(function (x) { return x.id !== b.checkId; }); break;
       case 'checkScan': {
-        var sc = chk(m, b.checkId); if (!sc || !it || sc.status === 'Done' || sc.seen[it.id]) break;
+        var sc = chk(m, b.checkId); if (!sc || !it || sc.status === 'Done' || (sc.seen[it.id] && !sc.seen[it.id].auto)) break;
         sc.status = 'Open'; sc.seen[it.id] = { by: op.by, at: op.at, typed: b.typed ? b.reason : '', problem: '' };
         if (it.status === 'Missing') { it.status = 'In'; it.session = ''; }
         else if (it.status === 'Out') { var os = sess(m, it.session); if (!os || os.phase !== 'Packing') { it.status = 'In'; it.session = ''; } }
@@ -405,13 +405,13 @@
   function activeCheck() { return checksAll().filter(function (c) { return c.status !== 'Done'; })[0] || null; }
   /** todo: not checked and not out on a shoot. Gear on a shoot counts as accounted for. */
   function auditCounts(m, c) {
-    var seen = (c && c.seen) || {}, todo = [], onShoot = [], n = 0, probs = 0;
+    var seen = (c && c.seen) || {}, todo = [], onShoot = [], n = 0, probs = 0, auto = 0;
     (m.items || []).forEach(function (i) {
-      if (seen[i.id]) { n++; if (seen[i.id].problem) probs++; }
+      if (seen[i.id]) { n++; if (seen[i.id].problem) probs++; if (seen[i.id].auto) auto++; }
       else if (i.status === 'Out') onShoot.push(i.id);
       else todo.push(i.id);
     });
-    return { total: (m.items || []).length, seen: n, onShoot: onShoot, todo: todo, problems: probs };
+    return { total: (m.items || []).length, seen: n, onShoot: onShoot, todo: todo, problems: probs, auto: auto };
   }
   function problemText(p) { return String(p || '').replace(/\s*\(by [^)]*\)/, '').replace(/\s*Photo: \S+/, ''); }
   function lastOnLabel(i) {
@@ -454,7 +454,7 @@
     var code = codeFromQr(raw), it = item(S.model, code);
     S.lastScanAt = Date.now(); hideHint();
     if (!it) { feedback('bad'); toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); return; }
-    if (c.seen[code]) {
+    if (c.seen[code] && !c.seen[code].auto) {
       if (Cam.recent[code] && Date.now() - Cam.recent[code] < 15000) return;
       feedback('warn');
       toast({ title: 'Already checked', sub: code + ' ' + it.name + ' \u00b7 by ' + whoShort(c.seen[code].by), kind: 'grey', ms: 3000, action: c.seen[code].problem ? null : { label: 'Problem?', color: 'var(--red)', fn: function () { openProblem(c.id, code); } } });
@@ -501,7 +501,7 @@
     if (S.view === 'audit') {
       var ck = activeCheck(), ti = item(S.model, t.code); if (!ck) return;
       if (!ti) return fail('No item with the ID ' + t.code + '. Check the Items tab.');
-      if (ck.seen[t.code]) return fail(t.code + ' is already checked.');
+      if (ck.seen[t.code] && !ck.seen[t.code].auto) return fail(t.code + ' is already checked.');
       haptic(); feedback('good');
       enqueue({ type: 'checkScan', body: { checkId: ck.id, itemId: t.code, clientId: uid(), typed: true, reason: t.reason } });
       S.sheet = null; renderSheet();
@@ -1280,7 +1280,8 @@
     var h = '<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px;gap:8px"><p style="margin:0"><span class="big">' + a.seen + '</span> <span class="muted" style="font-size:15px;font-weight:500">checked</span></p>' +
       '<span data-sync>' + syncChip() + '</span>' + (a.todo.length ? '<span style="font-weight:600;color:var(--text)">' + a.todo.length + ' to go</span>' : '<span style="font-weight:600;color:var(--green)">All done</span>') + '</div>' +
       '<div class="bar" style="height:8px;margin:10px 4px 0"><i style="width:' + pct + '%"></i></div>' +
-      (a.onShoot.length ? '<p class="muted small" style="margin:8px 4px 0">' + plural(a.onShoot.length, 'item') + ' out on shoots, counted already</p>' : '');
+      (a.auto ? '<p class="muted small" style="margin:8px 4px 0">' + plural(a.auto, 'item') + ' not moved since the last check, counted already</p>' : c.full ? '<p class="muted small" style="margin:8px 4px 0">First check of the month: scan everything</p>' : '') +
+      (a.onShoot.length ? '<p class="muted small" style="margin:' + (a.auto || c.full ? 2 : 8) + 'px 4px 0">' + plural(a.onShoot.length, 'item') + ' out on shoots, counted already</p>' : '');
     if (a.todo.length) {
       h += groupByCat(a.todo).map(function (g) {
         return '<p class="sec" style="margin-top:18px">' + esc(CAT_PLURAL[g.cat] || g.cat) + ' \u00b7 ' + g.codes.length + '</p><div class="group" style="background:var(--card2)">' + g.codes.map(function (k) {
@@ -1900,7 +1901,7 @@
           codes = sortCodes(Object.keys(al.seen).filter(function (k) { return l !== 'problems' || al.seen[k].problem; }));
           codes.forEach(function (k) {
             var x = al.seen[k];
-            subs[k] = l === 'problems' ? problemText(x.problem) : 'by ' + whoShort(x.by) + ' \u00b7 ' + ago(x.at);
+            subs[k] = l === 'problems' ? problemText(x.problem) : x.auto ? 'Not moved since the last check' : 'by ' + whoShort(x.by) + ' \u00b7 ' + ago(x.at);
             tags[k] = l === 'problems' ? '' : (x.problem ? chip('Problem', 'red') : x.typed ? chip('Typed', 'y') : '');
           });
           S.sheet = { type: 'list', title: l === 'problems' ? 'Problems' : 'Checked', codes: codes, subs: subs, tags: tags, subColor: l === 'problems' ? 'var(--red)' : '', tap: 'audit-problem' };
