@@ -102,6 +102,15 @@
     if (audio) return;
     try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; }
   }
+  // pick a client name the moment a finger lands, before the keyboard closes and moves the list
+  document.addEventListener('pointerdown', function (e) {
+    var pk = e.target.closest && e.target.closest('[data-act="client-pick"]'); if (!pk) return;
+    e.preventDefault();
+    var nmEl = $('#nm'); if (!nmEl) return;
+    nmEl.value = pk.dataset.name; if (S.form) S.form.name = pk.dataset.name;
+    var sg = $('#sugg'); if (sg) sg.innerHTML = '';
+    haptic();
+  }, true);
   document.addEventListener('pointerdown', function () { unlockAudio(); if (audio && audio.state === 'suspended') { try { audio.resume(); } catch (e) { } } });
   function tone(freq, dur, when) {
     if (!audio) return;
@@ -301,7 +310,12 @@
         if (!s || !it) break;
         delete s.packed[it.id]; if (it.session === s.id) { it.status = 'In'; it.session = ''; }
         break;
-      case 'confirmPacking': if (s) {
+      case 'skipBoard': m.boardSkip = (m.boardSkip || []).concat(String(b.keys || '').split(',')); break;
+      case 'confirmPacking': if (s && b.allBack) {
+        s.phase = 'Closed'; s.packedAt = s.packedAt || op.at; s.closedAt = op.at; s.closedBy = op.by;
+        Object.keys(s.packed).forEach(function (k) { if (!s.back[k]) s.back[k] = { by: op.by, at: op.at }; });
+        (m.items || []).forEach(function (x) { if (x.session === s.id && x.status === 'Out') { x.status = 'In'; x.session = ''; } });
+      } else if (s) {
         s.packDone = s.packDone || []; if (s.packDone.indexOf(op.by) === -1) s.packDone.push(op.by);
         if (s.phase === 'Packing' && (b.force || !stillPacking(s, op.by).length)) { s.phase = 'Out'; s.packedAt = s.packedAt || op.at; }
       } break;
@@ -374,19 +388,34 @@
   }
 
   /* ------------------------------------------------------------ Photo Video Board */
-  /** Board shoots for today and tomorrow that nobody has started in the app yet. */
-  function boardOpen() {
-    var ss = (S.model && S.model.sessions) || [];
-    return ((S.model && S.model.board) || []).filter(function (g) {
-      return !ss.some(function (s) {
+  /** Board shoots nobody has started in the app yet. past: the last few days, to log a shoot nobody packed for. */
+  function boardTaken(g) {
+    var ss = (S.model && S.model.sessions) || [], skip = (S.model && S.model.boardSkip) || [];
+    if (g.keys.some(function (k) { return skip.indexOf(k) > -1; })) return true;
+    return ss.some(function (s) {
         var keys = String(s.board || '').split(',');
         if (g.keys.some(function (k) { return keys.indexOf(k) > -1; })) return true;
         if (s.phase !== 'Closed' && g.bankIds.some(function (id) { return String(s.board || '').indexOf(':' + id) > -1; })) return true;
         return fold(s.name) === fold(g.client) && s.shootDate === g.day;
-      });
     });
   }
-  function boardWhen(d) { return d === todayIso() ? 'Today' : 'Tomorrow'; }
+  function boardOpen() { return ((S.model && S.model.board) || []).filter(function (g) { return !g.past && !boardTaken(g); }); }
+  function boardMissed() { return ((S.model && S.model.board) || []).filter(function (g) { return g.past && !boardTaken(g); }); }
+  function boardWhen(d) {
+    var t = todayIso(), y = new Date(Date.now() - 864e5);
+    if (d === t) return 'Today';
+    if (d > t) return 'Tomorrow';
+    if (d === y.getFullYear() + '-' + ('0' + (y.getMonth() + 1)).slice(-2) + '-' + ('0' + y.getDate()).slice(-2)) return 'Yesterday';
+    return fmtDate(d);
+  }
+  function missedCard(g, i) {
+    return '<div class="card"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(g.day) + '<div style="flex:1;min-width:0">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chip('Not packed', 'y') + '<span class="muted small clamp1">' + esc(namesList(g.people)) + '</span></div>' +
+      '<p style="margin:8px 0 0;font-size:17px;font-weight:600">' + esc(g.client) + '</p>' +
+      '<p class="muted small" style="margin:3px 0 0">On the board for ' + esc(boardWhen(g.day).toLowerCase() === 'yesterday' ? 'yesterday' : boardWhen(g.day)) + '. Did gear go out?</p></div></div>' +
+      '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn2 press" style="flex:1;margin:0" data-act="board-skip" data-i="' + i + '">No gear went out</button>' +
+      '<button class="cta press" style="flex:1;margin:0" data-act="board-log" data-i="' + i + '">' + ic('scan', 20, 2.3) + 'Log it now</button></div></div>';
+  }
   function boardCard(g, i) {
     return '<button class="card press" data-act="board-pick" data-i="' + i + '"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(g.day) + '<div style="flex:1;min-width:0">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chip('On the board', 'grey') + '<span class="muted small clamp1">' + esc(namesList(g.people)) + '</span></div>' +
@@ -826,7 +855,8 @@
     var h = largeNav('Shoots', hi, right) + '<div style="margin-top:16px">' + testBanner() +
       '<div class="stats"><div class="stat"><b>' + act.length + '</b><span>Shoots open</span></div><button class="stat press" data-act="tab" data-tab="out" style="text-align:left;border:0;color:inherit;font:inherit"><b>' + itemsOut + '</b><span>Items out ' + ic('chev', 11, 2.6) + '</span></button>' +
       '<div class="stat' + (overdue ? ' red' : '') + '"><b>' + overdue + '</b><span>Overdue</span></div></div>';
-    var bo = boardOpen();
+    var bo = boardOpen(), bm = boardMissed();
+    if (bm.length) h += '<p class="sec">Not packed in the app</p><div class="stack">' + bm.map(missedCard).join('') + '</div>';
     if (bo.length) h += '<p class="sec">Planned on the board</p><div class="stack">' + bo.map(boardCard).join('') + '</div>';
     h += '<p class="sec">Active</p>';
     if (!act.length) {
@@ -1133,7 +1163,10 @@
   }
   function listedSpelling(name) {
     var f = fold(name), hit = clients().filter(function (c) { return fold(c) === f; })[0];
-    return hit || name;
+    if (hit) return hit;
+    // a half typed name that fits only one client ("Thre" for Three Bros) becomes that client
+    var starts = f.length >= 3 ? clients().filter(function (c) { return fold(c).indexOf(f) === 0; }) : [];
+    return starts.length === 1 ? starts[0] : name;
   }
   function openNew(basedOn) {
     var kit = basedOn ? sess(S.model, basedOn) : null;
@@ -1192,7 +1225,7 @@
       '<div style="margin-top:18vh"><span style="width:96px;height:96px;border-radius:48px;background:var(--green);color:var(--bg);display:flex;align-items:center;justify-content:center;margin:0 auto">' + ic('check', 52, 3) + '</span>' +
       '<h1 class="title" style="margin-top:26px">All ' + c.packed + ' back</h1><p class="muted" style="font-size:15px;margin-top:8px">Nothing missing.' + (c.damaged ? ' ' + plural(c.damaged, 'item') + ' marked damaged.' : ' Nothing damaged.') + '<br>Good shoot, go rest.</p>' + (Object.keys(s.typed || {}).length ? '<p class="small" style="margin-top:14px;color:var(--pack)">' + plural(Object.keys(s.typed).length, 'item') + ' typed in by hand. The report lists them.</p>' : '') + '</div></div>' +
       '<div class="bottom-action" style="flex-direction:column"><p class="muted small" style="text-align:center;margin:0">Report goes to Chamath' + (S.model.testMode ? '' : ', with the team on CC') + '</p>' +
-      '<button class="cta press" data-act="close-session">Close and send report</button></div>';
+      '<button class="cta press" data-act="close-session" data-confirm="The shoot closes and the report is sent.">Close and send report</button></div>';
   }
 
   /* ---------- scanner (packing and checking back) */
@@ -1592,10 +1625,12 @@
         var on = andList(others.map(function (o) { return whoShort(o.email); }));
         h += '<div class="group" style="margin-top:18px"><div class="row" style="gap:12px"><span class="badge" style="width:36px;height:36px;flex:none;background:rgba(var(--pack-rgb),.16);color:var(--pack)">' + ic('scan', 18, 2.3) + '</span>' +
           '<div class="grow"><p>' + esc(on) + (others.length === 1 ? ' is' : ' are') + ' still packing</p><p class="sub">Last scan ' + esc(ago(new Date(Math.max.apply(null, others.map(function (o) { return o.at; }))).toISOString())) + '</p></div></div></div>' +
-          '<button class="cta press" style="margin-top:14px" data-act="confirm-packing">I\u2019m done, ' + esc(on) + ' will finish</button>' +
-          '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-force="1">Everyone is done, head out</button>' +
+          '<button class="cta press" style="margin-top:14px" data-act="confirm-packing" data-confirm="Your part of the packing is marked done.">I\u2019m done, ' + esc(on) + ' will finish</button>' +
+          '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-force="1" data-confirm="The gear goes out and the team gets the email.">Everyone is done, head out</button>' +
           '<p class="muted small" style="text-align:center;margin:12px 0 0">The gear out email goes when the last person taps Done packing.</p>';
-      } else h += '<button class="cta press" style="margin-top:18px" data-act="confirm-packing">Confirm packing</button>';
+      } else h += '<button class="cta press" style="margin-top:18px" data-act="confirm-packing" data-confirm="The gear goes out and the team gets the email.">Confirm packing</button>';
+      if (codes.length && s.phase === 'Packing' && s.shootDate <= todayIso()) h += '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-back="1" data-confirm="The shoot is logged as out and back, then closed.">The shoot is over, it\u2019s all back</button>' +
+        '<p class="muted small" style="text-align:center;margin:10px 0 0">Forgot to pack in the app? Scan what was taken, then tap this. It logs the shoot and closes it.</p>';
       h += '<button class="link press" style="margin-top:4px" data-act="close-sheet">Keep scanning</button>';
     } else if (sh.type === 'finish') {
       var c = counts(s), missing = sortCodes(Object.keys(s.packed).filter(function (k) { return !s.back[k]; })), dmg = Object.keys(s.damaged);
@@ -1605,7 +1640,7 @@
         dmg.slice(0, 3).map(function (k) { var it = item(S.model, k) || {}; return '<div class="row"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0">' + esc(it.name) + '</span>' + chip('Damaged', 'red') + '</div>'; }).join('') + '</div>' +
         (Object.keys(s.typed || {}).length ? '<p class="small" style="margin:12px 4px 0;color:var(--pack)">' + plural(Object.keys(s.typed).length, 'item') + ' typed in by hand. The report lists them.</p>' : '') +
         '<button class="cta press" style="margin-top:18px" data-act="save-later">Save for now, finish at the office</button>' +
-        '<button class="btn2 press" style="margin-top:10px" data-act="close-session">Close and send report</button>' +
+        '<button class="btn2 press" style="margin-top:10px" data-act="close-session" data-confirm="The shoot closes with ' + plural(c.missing, 'item') + ' marked missing.">Close and send report</button>' +
         '<p class="muted small" style="text-align:center;margin:12px 0 0">Saving keeps this shoot open. Anyone can carry on checking later, on any phone. Close only when everything is done.</p>';
     } else if (sh.type === 'damaged') {
       var it2 = item(S.model, sh.code) || {};
@@ -1634,7 +1669,7 @@
       var willMiss = todo.filter(function (k) { var x = item(S.model, k) || {}; return x.status !== 'Missing' && x.cond !== 'Out of service'; }).length;
       var finishBtn = function (primary) {
         if (!canFinish) return '<p class="muted small" style="text-align:center;margin:14px 0 0">Only ' + esc(namesList(fck.people.concat(fck.people.indexOf('chamath@eyestudio.ae') > -1 ? [] : ['chamath@eyestudio.ae']))) + ' can finish this check. Your scans are saved.</p>';
-        return '<button class="' + (primary ? 'cta' : 'btn2') + ' press" style="margin-top:' + (primary ? 20 : 10) + 'px" data-act="audit-close">' + (willMiss > 20 ? 'Finish anyway, mark ' + willMiss + ' missing' : 'Finish and send report') + '</button>';
+        return '<button class="' + (primary ? 'cta' : 'btn2') + ' press" style="margin-top:' + (primary ? 20 : 10) + 'px" data-act="audit-close"' + (willMiss ? ' data-confirm="' + willMiss + ' items will be marked missing and the report is made."' : ' data-confirm="The check finishes and the report is made."') + '>' + (willMiss > 20 ? 'Finish anyway, mark ' + willMiss + ' missing' : 'Finish and send report') + '</button>';
       };
       if (!todo.length) {
         h = sheetHead('Finish the check') + '<div style="text-align:center;margin-top:10px"><span class="badge" style="background:rgba(var(--green-rgb),.16);color:var(--green)">' + ic('check', 30, 2.6) + '</span>' +
@@ -1661,6 +1696,11 @@
       var cc0 = activeCheck();
       h = sheetHead('Cancel this check?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(cc0 ? dayName(cc0.date) + ' \u00b7 ' + namesList(cc0.people) : '') + '. Anything scanned for it is cleared and they get an email that it is off.</p>' +
         '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="check-cancel-yes">Cancel check</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep it</button>';
+    } else if (sh.type === 'sure') {
+      h = sheetHead('Are you sure?', 'sure-back') +
+        (sh.line ? '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(sh.line) + '</p>' : '') +
+        '<button class="cta press" style="margin-top:18px" data-act="' + sh.act + '" data-sure="1"' + (sh.force ? ' data-force="1"' : '') + (sh.back ? ' data-back="1"' : '') + '>' + esc(sh.label) + '</button>' +
+        '<button class="btn2 press" style="margin-top:10px" data-act="sure-back">Go back</button>';
     } else if (sh.type === 'remove') {
       h = sheetHead('Remove item') + '<p style="margin:16px 4px 0;font-size:16px">Remove <b>' + esc(sh.label) + '</b> from this shoot?</p>' +
         '<button class="cta red press" style="margin-top:18px" data-act="remove" data-code="' + esc(sh.code) + '">Remove</button><button class="link press" data-act="close-sheet">Keep it</button>';
@@ -1709,9 +1749,16 @@
   }
 
   /* ------------------------------------------------------------ actions */
+  /* Final steps ask "Are you sure?" first, so a stray tap can't finish a check, close a shoot or send the gear out. */
+  var TWO_TAP = { 'audit-close': 1, 'confirm-packing': 1, 'close-session': 1 };
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-act]'); if (!el) return;
     var a = el.dataset.act, s = currentSession();
+    if (TWO_TAP[a] && !el.dataset.sure) {
+      S.sheet = { type: 'sure', act: a, label: el.textContent, line: el.dataset.confirm || '', force: el.dataset.force || '', back: el.dataset.back || '', prev: S.sheet };
+      renderSheet(); return;
+    }
+    if (a === 'sure-back') { S.sheet = S.sheet && S.sheet.prev; renderSheet(); return; }
     switch (a) {
       case 'tab': goTab(el.dataset.tab); break;
       case 'new': openNew(''); break;
@@ -1778,6 +1825,13 @@
       }
       case 'create': createSession(); break;
       case 'board-pick': { var bp = boardOpen()[+el.dataset.i]; if (!bp) break; openFromBoard(bp); go('new'); break; }
+      case 'board-log': { var bl = boardMissed()[+el.dataset.i]; if (!bl) break; openFromBoard(bl); go('new'); break; }
+      case 'board-skip': {
+        var bs = boardMissed()[+el.dataset.i]; if (!bs) break;
+        enqueue({ type: 'skipBoard', body: { keys: bs.keys.join(',') } });
+        toast({ title: bs.client + ' cleared', sub: 'Marked as no gear went out', kind: 'grey' });
+        break;
+      }
       case 'board-fill': {
         var bf = boardOpen()[+el.dataset.i]; if (!bf) break;
         var keepBase = S.form.basedOn;
@@ -1814,6 +1868,12 @@
       case 'leave': S.stack = []; S.view = 'home'; S.tab = 'home'; S.sheet = null; render(); break;
       case 'done-packing': S.sheet = { type: 'done' }; renderSheet(); break;
       case 'confirm-packing': {
+        if (el.dataset.back) {
+          enqueue({ type: 'confirmPacking', body: { sessionId: s.id, force: true, allBack: true } });
+          S.sheet = null; S.stack = [{ view: 'home', tab: 'home' }]; go('session', { sid: s.id }, true);
+          toast({ title: 'Shoot logged and closed', sub: 'The report is on its way', kind: 'ok', ms: 4000 });
+          break;
+        }
         var force = !!el.dataset.force, wait = s.phase === 'Packing' && !force ? stillPacking(s, S.me.email) : [];
         enqueue({ type: 'confirmPacking', body: { sessionId: s.id, force: force, knew: wait.length > 0 } });
         S.sheet = null; S.stack = [{ view: 'home', tab: 'home' }]; go('session', { sid: s.id }, true);

@@ -234,6 +234,7 @@ var ACTIONS = {
   scan: scanItem,
   remove: removeItem,
   confirmPacking: confirmPacking,
+  skipBoard: skipBoard,
   startCheck: startCheck,
   damaged: markDamaged,
   close: closeSession,
@@ -346,6 +347,7 @@ function buildState(me) {
     kits: kitList(),
     clients: clientList(),
     board: boardShoots(),
+    boardSkip: boardSkips(),
     checks: checkList(scans),
     checkTo: checkTo()
   };
@@ -414,7 +416,7 @@ function sessionsWith(col) {
 
 /** Shoots planned on the Photo Video Board for today and tomorrow. Read only. Grouped by client and day. */
 function boardShoots() {
-  var cache = CacheService.getScriptCache(), hit = cache.get('board');
+  var cache = CacheService.getScriptCache(), hit = cache.get('board3');
   if (hit) { try { return JSON.parse(hit); } catch (e) { } }
   try {
     var ss = SpreadsheetApp.openById(CLIENTS_SHEET);
@@ -423,7 +425,7 @@ function boardShoots() {
       return v.slice(1).map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = r[i]; }); return o; });
     };
     var day = function (x) { return x instanceof Date ? dateOnly(x) : String(x || '').trim().slice(0, 10); };
-    var today = dateOnly(new Date()), tomorrow = dateOnly(new Date(Date.now() + 864e5));
+    var today = dateOnly(new Date()), tomorrow = dateOnly(new Date(Date.now() + 864e5)), from = dateOnly(new Date(Date.now() - 3 * 864e5));
     var banks = {}, mails = {}, team = {};
     rows('Banks').forEach(function (r) { if (r.ID) banks[String(r.ID)] = r; });
     rows('People').forEach(function (r) { if (r.Name && r.Email) mails[String(r.Name).trim().toLowerCase()] = String(r.Email).trim().toLowerCase(); });
@@ -431,11 +433,12 @@ function boardShoots() {
     var groups = {};
     rows('Plan').forEach(function (r) {
       var d = day(r.Day);
-      if (String(r.Kind) !== 'shoot' || (d !== today && d !== tomorrow) || /^y/i.test(String(r.Dropped || ''))) return;
+      // today and tomorrow to pack for, and the last 3 days so a shoot nobody packed in the app can still be logged
+      if (String(r.Kind) !== 'shoot' || d < from || d > tomorrow || /^y/i.test(String(r.Dropped || ''))) return;
       var bank = banks[String(r['Bank ID'] || '')], client = String(bank ? bank.Client : r.Text || '').trim();
       if (!client) return;
       var key = d + '|' + client.toLowerCase(), g = groups[key];
-      if (!g) g = groups[key] = { day: d, client: client, jobs: [], people: [], keys: [], bankIds: [], kinds: {} };
+      if (!g) g = groups[key] = { day: d, past: d < today, client: client, jobs: [], people: [], keys: [], bankIds: [], kinds: {} };
       var em = mails[String(r.Person || '').trim().toLowerCase()];
       if (em && team[em] && g.people.indexOf(em) === -1) g.people.push(em);
       if (bank) {
@@ -450,7 +453,7 @@ function boardShoots() {
       delete g.kinds;
       return g;
     }).sort(function (a, z) { return (a.day + a.client).localeCompare(z.day + z.client); });
-    cache.put('board', JSON.stringify(out), 60);
+    cache.put('board3', JSON.stringify(out), 60);
     return out;
   } catch (e) { console.error(e); return []; }
 }
@@ -557,6 +560,15 @@ function stillPacking(s, scans, done, me) {
   return Object.keys(last).filter(function (e) { return e !== me && done.indexOf(e) === -1; });
 }
 
+/** Board shoots someone marked as "no gear went out", so they stop asking to be logged. */
+function boardSkips() { try { return JSON.parse(P().getProperty('BOARD_SKIP') || '[]'); } catch (e) { return []; } }
+function skipBoard(me, b) {
+  var list = boardSkips();
+  String(b.keys || '').split(',').forEach(function (k) { k = k.trim(); if (k && list.indexOf(k) === -1) list.push(k); });
+  P().setProperty('BOARD_SKIP', JSON.stringify(list.slice(-300)));
+  return {};
+}
+
 function confirmPacking(me, b) {
   var st = sessionsWith('PackDone'), scans = table('Scans');
   var s = findSession(st, b.sessionId);
@@ -564,6 +576,19 @@ function confirmPacking(me, b) {
   if (!Object.keys(sum.packed).length) return { ok: false, error: 'Scan at least one item first.' };
   var done = emailsOf(s.PackDone);
   if (done.indexOf(me.email) === -1) { done.push(me.email); setCell(st, s, 'PackDone', done.join(', ')); }
+  if (b.allBack && (s.Phase === 'Packing' || s.Phase === 'Out')) {
+    // packed after the shoot: the gear is already back, so it goes out and comes back in one go and the shoot closes
+    var items = table('Items'), sid = String(s.SessionID);
+    if (!s.PackedAt) setCell(st, s, 'PackedAt', new Date());
+    Object.keys(sum.packed).forEach(function (k) {
+      var it = items.rows.filter(function (r) { return norm(r.ItemID) === k; })[0];
+      if (!it || sum.back[k] || it.Status !== 'Out' || String(it.Session) !== sid) return;
+      scanRow(scans, { item: k, session: sid, dir: 'IN', by: me.email, note: 'Logged after the shoot' });
+      setCell(items, it, 'Status', 'In'); setCell(items, it, 'Session', ''); setCell(items, it, 'LastSeen', new Date());
+    });
+    closeSession(me, { sessionId: sid });
+    return {};
+  }
   if (s.Phase === 'Packing') {
     // someone else is still scanning: wait for them unless this person says everyone is done
     var waiting = stillPacking(s, scans, done, me.email);
@@ -917,9 +942,11 @@ function reportHtml(s, m, sum, T, forPdf) {
   var typed = Object.keys(sum.typed).sort(num);
   var closed = Utilities.formatDate(s.ClosedAt ? new Date(s.ClosedAt) : new Date(), 'Asia/Dubai', "EEE d MMM 'at' HH:mm");
   var items = function (x) { return x + (x === 1 ? ' item' : ' items'); };
-  var inner = liteHead(T, 'SHOOT CLOSED', s.ShootName, shootMeta(s)) +
+  var logged = back.length && back.every(function (k) { return sum.back[k].note === 'Logged after the shoot'; });
+  var inner = liteHead(T, logged ? 'LOGGED AFTER THE SHOOT' : 'SHOOT CLOSED', s.ShootName, shootMeta(s)) +
+    (logged ? '<div style="' + LF + 'font-size:13px;line-height:1.5;color:' + T.muted + ';margin:-8px 0 16px">This shoot was not packed in the app before it went out. ' + esc(nameOf(s.ClosedBy)) + ' scanned what was taken once the gear was back.</div>' : '') +
     liteAnswer(T, missing.length ? T.red : T.green,
-      missing.length ? items(missing.length) + (missing.length === 1 ? ' is' : ' are') + ' missing.' : (packed.length === 1 ? 'The 1 item is back.' : 'All ' + packed.length + ' items are back.'),
+      missing.length ? items(missing.length) + (missing.length === 1 ? ' is' : ' are') + ' missing.' : logged ? items(packed.length) + ' went out and ' + (packed.length === 1 ? 'is' : 'are') + ' back.' : (packed.length === 1 ? 'The 1 item is back.' : 'All ' + packed.length + ' items are back.'),
       back.length + ' of ' + packed.length + ' checked back' + (dmg.length ? ', ' + dmg.length + ' damaged' : '') + '. Closed by ' + esc(nameOf(s.ClosedBy)) + ', ' + closed + '.') +
     liteTiles(T, [[packed.length, 'Packed', T.text], [back.length, 'Back', T.violet], [missing.length, 'Missing', missing.length ? T.red : T.muted], [dmg.length, 'Damaged', dmg.length ? T.red : T.muted]]);
   if (missing.length) inner += liteSection(T, 'Missing', T.red, missing.length, 'Packed for this shoot but not checked back. Please look for these.') +
