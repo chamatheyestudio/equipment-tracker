@@ -122,7 +122,7 @@
       ['equipment', 'Equipment', 'items', S.d.items.filter(function (i) { return !gone(i); }).length], ['kits', 'Kits', 'kit', (S.d.kits || []).length || ''], ['duplicates', 'Duplicates', 'dup', nDup || '']];
     var main = { overview: pageOverview, shoots: pageShoots, planned: pagePlanned, equipment: pageEquipment, kits: pageKits, duplicates: pageDuplicates }[S.page]();
     $('#app').innerHTML = '<div class="shell"><aside class="side">' +
-      '<div class="brand"><i>ES</i><div><b>Equipment</b><span>EyeStudio dashboard</span></div></div>' +
+      '<div class="brand"><i>ES</i><div><b>Loadout</b><span>by EyeStudio</span></div></div>' +
       nav.map(function (n) { return '<button class="nav' + (S.page === n[0] ? ' on' : '') + '" data-go="' + n[0] + '">' + ic(n[2]) + n[1] + (n[3] !== '' ? '<span class="count">' + n[3] + '</span>' : '') + '</button>'; }).join('') +
       '<div class="side-foot">Signed in as <b>' + esc(first(S.me.name)) + '</b><br>Updated <span id="upd">' + (S.loadedAt ? hm(new Date(S.loadedAt).toISOString()) : '') + '</span> · <a href="./" style="color:var(--muted)">Open the app</a></div>' +
       '</aside><main class="main"><div class="page">' + main + '</div></main></div>' + bulkBar();
@@ -463,7 +463,7 @@
 
   /* ----------------------------------------------------------- sign in */
   function renderSignIn(step, email, err) {
-    $('#app').innerHTML = '<div class="signin"><div class="card"><div class="brand" style="padding:0"><i>ES</i><div><b>Equipment</b><span>EyeStudio dashboard</span></div></div>' +
+    $('#app').innerHTML = '<div class="signin"><div class="card"><div class="brand" style="padding:0"><i>ES</i><div><b>Loadout</b><span>by EyeStudio</span></div></div>' +
       (step === 'code' ? '<h1>Check your email</h1><p>We sent a 6 digit code to ' + esc(email) + '.</p><div class="field"><input class="inp" id="s-code" inputmode="numeric" maxlength="6" placeholder="6 digit code" autocomplete="one-time-code"></div>' +
         (err ? '<p class="err">' + esc(err) + '</p>' : '') + '<button class="btn y" style="width:100%;justify-content:center;height:42px" data-act="verify" data-email="' + esc(email) + '">Sign In</button>'
         : '<h1>Sign in</h1><p>Use your EyeStudio email. Admins only.</p><div class="field"><input class="inp" id="s-email" type="email" placeholder="you@eyestudio.ae" value="' + esc(email || '') + '"></div>' +

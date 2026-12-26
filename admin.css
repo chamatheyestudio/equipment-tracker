@@ -38,7 +38,7 @@ a { color: inherit; }
 .shell { display: grid; grid-template-columns: 232px 1fr; height: 100vh; }
 .side { background: var(--side); border-right: 1px solid var(--line); padding: 22px 14px; display: flex; flex-direction: column; gap: 4px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 22px; }
-.brand i { width: 30px; height: 30px; border-radius: 9px; background: var(--pack); display: grid; place-items: center; color: #0B0C11; font-style: normal; font-weight: 800; font-size: 13px; }
+.brand i { width: 30px; height: 30px; border-radius: 9px; background: var(--pack); display: grid; place-items: center; color: #0B0C11; font-style: normal; font-weight: 800; font-size: 13px; letter-spacing: -.02em; }
 .brand b { display: block; font-size: 14px; }
 .brand span { display: block; font-size: 12px; color: var(--faint); }
 .nav { display: flex; align-items: center; gap: 11px; height: 38px; padding: 0 12px; border-radius: 10px; color: var(--muted); font-weight: 500; width: 100%; text-align: left; }
