@@ -1762,7 +1762,7 @@ function checkReportClassic(c, m, d, n) {
       return { color: L.red, who: first_(nameOf(d.seen[k].by)), note: problemHtml(L, String(d.seen[k].problem)) + (again ? ' · also on ' + esc(dayLabel(d.prev.Date)) : ''), noteColor: L.red };
     });
   if (found.length) h += head('Found again', L.green, found.length) +
-    rows(found, function (k) { return { color: L.green, who: first_(nameOf(d.seen[k].by)), note: 'Was missing, now back in', noteColor: L.green }; });
+    rows(found, function (k) { return { color: L.green, who: first_(nameOf(d.seen[k].by)) }; });
   if (backin.length) h += head('Back early', L.yellow, backin.length) +
     rows(backin, function (k) { return { color: L.yellow, who: first_(nameOf(d.seen[k].by)), note: 'Was on ' + esc(d.shootName[d.backin[k]] || 'a shoot') + '. Now checked back in', noteColor: L.yellow }; });
 
