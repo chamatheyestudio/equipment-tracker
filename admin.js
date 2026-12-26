@@ -391,47 +391,63 @@
   }
 
   /* ---------------------------------------------------------------- QR */
-  function qrMatrix(text) { var q = qrcode(0, 'M'); q.addData(text); q.make(); return q; }
+  // Same stickers as the first print run: version 1 QR at the highest error correction, no quiet zone,
+  // 12 mm code with the item code under it, 9 mm for memory cards and lens filters.
+  var TINY = { 'Memory Card': 1, 'Lens Filter': 1 };
+  function qrMatrix(text) {
+    var levels = ['H', 'Q', 'M'];
+    for (var i = 0; i < levels.length; i++) { try { var q = qrcode(1, levels[i]); q.addData(String(text).toUpperCase()); q.make(); return q; } catch (e) { } }
+    var f = qrcode(0, 'M'); f.addData(String(text).toUpperCase()); f.make(); return f;
+  }
   function qrData(text, cell) { return qrMatrix(text).createDataURL(cell || 6, 2); }
-  function qrSvg(text) { return qrMatrix(text).createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
-  /** One sticker as a PNG: QR on the left, code and name on the right. */
+  function qrPath(text) {
+    var q = qrMatrix(text), n = q.getModuleCount(), d = '';
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) {
+      if (!q.isDark(r, c)) continue;
+      var k = c; while (k + 1 < n && q.isDark(r, k + 1)) k++;
+      d += 'M' + c + ' ' + r + 'h' + (k - c + 1) + 'v1h-' + (k - c + 1) + 'z'; c = k;
+    }
+    return '<svg viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges"><path d="' + d + '"/></svg>';
+  }
+  /** One sticker as a PNG, the same layout as the printed ones, at 600 dpi. */
   function labelPng(it) {
-    var q = qrMatrix(it.id), n = q.getModuleCount(), W = 900, H = 450, pad = 36, qs = H - pad * 2, cell = qs / n;
-    var c = document.createElement('canvas'); c.width = W; c.height = H;
-    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.fillStyle = '#000';
-    for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(pad + k * cell, pad + r * cell, Math.ceil(cell), Math.ceil(cell));
-    var x = pad * 2 + qs;
-    g.font = '800 92px -apple-system, "Segoe UI", Roboto, sans-serif'; g.fillText(it.id, x, 170);
-    g.font = '500 40px -apple-system, "Segoe UI", Roboto, sans-serif'; wrap(g, String(it.name || ''), x, 240, W - x - pad, 48, 3);
-    g.font = '600 30px -apple-system, "Segoe UI", Roboto, sans-serif'; g.fillStyle = '#777'; g.fillText('EyeStudio', x, H - pad - 4);
+    var tiny = TINY[it.cat], mm = 600 / 25.4, cw = (tiny ? 13.5 : 18) * mm, ch = (tiny ? 14 : 18.5) * mm, qs = (tiny ? 9 : 12) * mm, font = tiny ? 5 : 6.5;
+    var q = qrMatrix(it.id), n = q.getModuleCount(), cell = qs / n, pad = (cw - qs) / 2;
+    var c = document.createElement('canvas'); c.width = Math.round(cw); c.height = Math.round(ch);
+    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+    for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(Math.floor(pad + k * cell), Math.floor(pad + r * cell), Math.ceil(cell) + 1, Math.ceil(cell) + 1);
+    var px = font * 600 / 72;
+    g.font = '700 ' + px + 'px Helvetica, Arial, sans-serif'; g.textAlign = 'center';
+    g.fillText(it.id, cw / 2, pad + qs + 0.6 * mm + px * 0.8);
     return c.toDataURL('image/png');
   }
-  function wrap(g, t, x, y, w, lh, max) {
-    var words = t.split(' '), line = '', n = 0;
-    for (var i = 0; i < words.length; i++) {
-      var test = line ? line + ' ' + words[i] : words[i];
-      if (g.measureText(test).width > w && line) { if (++n === max) { g.fillText(line + '…', x, y); return; } g.fillText(line, x, y); y += lh; line = words[i]; } else line = test;
-    }
-    if (line) g.fillText(line, x, y);
-  }
   function downloadPng(id) { var it = item(id); var a = document.createElement('a'); a.href = labelPng(it); a.download = it.id + ' QR.png'; a.click(); }
-  /** Opens a print sheet of labels; print it or save it as a PDF from the print window. */
+  /** Opens a print sheet of stickers grouped by type, the same size and style as before. Print it or save it as a PDF. */
   function printLabels(ids) {
-    var list = ids.map(item).filter(Boolean);
+    var list = ids.map(item).filter(Boolean).sort(function (a, b) { return catRank(a.cat) - catRank(b.cat) || a.id.localeCompare(b.id); });
     if (!list.length) return;
     var w = window.open('', '_blank');
     if (!w) { toast('Allow pop ups to print', 'The browser blocked the print window', 'red'); return; }
-    var labels = list.map(function (i) {
-      return '<div class="l"><div class="q">' + qrSvg(i.id) + '</div><div class="t"><b>' + esc(i.id) + '</b><span>' + esc(i.name) + '</span></div></div>';
+    var groups = {};
+    list.forEach(function (i) { var k = i.cat || 'Other'; (groups[k] = groups[k] || []).push(i); });
+    var body = Object.keys(groups).sort(function (a, b) { return catRank(a) - catRank(b); }).map(function (cat) {
+      var tiny = TINY[cat];
+      return '<h3>' + esc(cat) + ' &middot; ' + groups[cat].length + '</h3><div class="grid' + (tiny ? ' tiny' : '') + '">' + groups[cat].map(function (i) {
+        return '<div class="l"><div class="q">' + qrPath(i.id) + '</div><b>' + esc(i.id) + '</b></div>';
+      }).join('') + '</div>';
     }).join('');
-    w.document.write('<!doctype html><html><head><title>QR labels · ' + list.length + '</title><style>' +
-      '@page{size:A4;margin:10mm}body{margin:0;font-family:-apple-system,"Segoe UI",Roboto,sans-serif;color:#000}' +
+    w.document.write('<!doctype html><html><head><title>QR labels &middot; ' + list.length + '</title><style>' +
+      '@page{size:A4;margin:10mm}*{box-sizing:border-box}body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.bar{padding:14px 0 18px;display:flex;gap:12px;align-items:center;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#111;color:#fff;cursor:pointer}' +
-      '.sheet{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm}' +
-      '.l{border:.3mm dashed #bbb;border-radius:2mm;padding:2.5mm;display:flex;gap:2.5mm;align-items:center;height:22mm;break-inside:avoid;overflow:hidden}' +
-      '.q{width:17mm;height:17mm;flex:none}.q svg{width:100%;height:100%;display:block}.t{min-width:0}.t b{display:block;font-size:13pt;font-weight:800;letter-spacing:-.01em}' +
-      '.t span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:7pt;line-height:1.25;color:#333}' +
-      '@media print{.bar{display:none}}</style></head><body><div class="bar"><b>' + list.length + ' QR ' + (list.length === 1 ? 'label' : 'labels') + '</b><button onclick="print()">Print or save as PDF</button></div><div class="sheet">' + labels + '</div></body></html>');
+      '.top{display:flex;justify-content:space-between;font-size:10pt;font-weight:700}.note{font-size:7pt;color:#595959;margin:1.2mm 0 3mm}' +
+      'h3{font-size:8pt;margin:0;padding:1.5mm 0 1mm;break-after:avoid}' +
+      '.grid{display:flex;flex-wrap:wrap;margin-bottom:2mm}' +
+      '.l{width:18mm;height:18.5mm;border:.3pt dashed #bfbfbf;margin:0 -.3pt -.3pt 0;display:flex;flex-direction:column;align-items:center;padding-top:3mm;break-inside:avoid}' +
+      '.q{width:12mm;height:12mm}.q svg{width:100%;height:100%;display:block}.l b{font-size:6.5pt;line-height:1;margin-top:.9mm;letter-spacing:.01em}' +
+      '.tiny .l{width:13.5mm;height:14mm;padding-top:2.25mm}.tiny .q{width:9mm;height:9mm}.tiny .l b{font-size:5pt;margin-top:.7mm}' +
+      '@media print{.bar{display:none}}</style></head><body><div class="bar"><b>' + list.length + ' QR ' + (list.length === 1 ? 'label' : 'labels') + '</b><button onclick="print()">Print or save as PDF</button><span style="color:#666">Print at 100%, not fit to page</span></div>' +
+      '<div class="top"><span>EyeStudio Equipment Tracker &middot; QR labels</span></div>' +
+      '<div class="note">Cut on the dotted lines. Stick the code flat, on a smooth spot. Leave the white border around it.</div>' + body + '</body></html>');
     w.document.close();
   }
 
