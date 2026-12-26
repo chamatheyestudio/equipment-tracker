@@ -563,6 +563,7 @@ function stillPacking(s, scans, done, me) {
 /** Board shoots someone marked as "no gear went out", so they stop asking to be logged. */
 function boardSkips() { try { return JSON.parse(P().getProperty('BOARD_SKIP') || '[]'); } catch (e) { return []; } }
 function skipBoard(me, b) {
+  if (!me.isAdmin) return { ok: false, error: 'Only an admin can remove a shoot from the board list.' };
   var list = boardSkips();
   String(b.keys || '').split(',').forEach(function (k) { k = k.trim(); if (k && list.indexOf(k) === -1) list.push(k); });
   P().setProperty('BOARD_SKIP', JSON.stringify(list.slice(-300)));

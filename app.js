@@ -413,15 +413,15 @@
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chip('Not packed', 'y') + '<span class="muted small clamp1">' + esc(namesList(g.people)) + '</span></div>' +
       '<p style="margin:8px 0 0;font-size:17px;font-weight:600">' + esc(g.client) + '</p>' +
       '<p class="muted small" style="margin:3px 0 0">On the board for ' + esc(boardWhen(g.day).toLowerCase() === 'yesterday' ? 'yesterday' : boardWhen(g.day)) + '. Did gear go out?</p></div></div>' +
-      '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn2 press" style="flex:1;margin:0" data-act="board-skip" data-i="' + i + '">No gear went out</button>' +
-      '<button class="cta press" style="flex:1;margin:0" data-act="board-log" data-i="' + i + '">' + ic('scan', 20, 2.3) + 'Log it now</button></div></div>';
+      '<div style="display:flex;gap:10px;margin-top:14px">' + (S.me && S.me.isAdmin ? '<button class="btn2 press" style="flex:1;margin:0" data-act="board-skip-ask" data-i="' + i + '">Remove</button>' : '') +
+      '<button class="cta press" style="flex:1;margin:0" data-act="board-log" data-i="' + i + '">' + ic('scan', 20, 2.3) + 'Log It Now</button></div></div>';
   }
   function boardCard(g, i) {
     return '<button class="card press" data-act="board-pick" data-i="' + i + '"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(g.day) + '<div style="flex:1;min-width:0">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chip('On the board', 'grey') + '<span class="muted small clamp1">' + esc(namesList(g.people)) + '</span></div>' +
       '<p style="margin:8px 0 0;font-size:17px;font-weight:600">' + esc(g.client) + '</p>' +
       (g.jobs.length ? '<p class="muted small clamp1" style="margin:3px 0 0">' + esc(g.jobs.join(' \u00b7 ')) + '</p>' : '') + '</div></div>' +
-      '<span class="card-act pack">' + ic('scan', 20, 2.3) + '<span>Start packing</span>' + ic('chev', 18, 2.4) + '</span></button>';
+      '<span class="card-act pack">' + ic('scan', 20, 2.3) + '<span>Start Packing</span>' + ic('chev', 18, 2.4) + '</span></button>';
   }
   function openFromBoard(g) {
     S.form = { name: g.client, shootDate: g.day, team: g.people.slice(), basedOn: '', err: '', board: g.keys.join(',') };
@@ -767,9 +767,9 @@
         '<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" autocapitalize="none" autocorrect="off" enterkeyhint="go"></form>' +
         (si.err ? '<p class="err">' + esc(si.err) + '</p>' : '') +
         '<p class="muted small" style="margin:22px auto 0;max-width:290px">On iPhone the code shows above the keyboard, tap it. The code works for 10 minutes.</p>' +
-        '<button class="pill press" data-act="si-resend" style="margin-top:12px">Send a new code</button></div>' +
+        '<button class="pill press" data-act="si-resend" style="margin-top:12px">Send a New Code</button></div>' +
         '<div style="margin-top:auto;padding-top:24px"><p class="muted small" style="text-align:center;margin:0 0 12px">You stay signed in for a year on this phone.</p>' +
-        '<button class="cta press" data-act="si-verify" ' + (si.busy ? 'disabled' : '') + '>' + (si.busy ? '<span class="spinner" style="border-top-color:var(--bg)"></span>' : 'Sign in') + '</button></div></div>';
+        '<button class="cta press" data-act="si-verify" ' + (si.busy ? 'disabled' : '') + '>' + (si.busy ? '<span class="spinner" style="border-top-color:var(--bg)"></span>' : 'Sign In') + '</button></div></div>';
     }
     var local = (si.email || '').split('@')[0];
     return '<div class="view glow" style="display:flex;flex-direction:column">' +
@@ -780,7 +780,7 @@
       '<label for="em" class="muted" style="font-weight:600;padding-left:4px">Work email</label>' +
       '<div class="field"><input id="em" type="text" inputmode="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" placeholder="yourname" value="' + esc(local) + '"><span class="muted">@eyestudio.ae</span></div>' +
       (si.err ? '<p class="err" style="margin:0">' + esc(si.err) + '</p>' : '') +
-      '<button class="cta press" type="submit" ' + (si.busy ? 'disabled' : '') + '>' + (si.busy ? '<span class="spinner" style="border-top-color:var(--bg)"></span>' : 'Send me a code') + '</button>' +
+      '<button class="cta press" type="submit" ' + (si.busy ? 'disabled' : '') + '>' + (si.busy ? '<span class="spinner" style="border-top-color:var(--bg)"></span>' : 'Send Me a Code') + '</button>' +
       '<p class="muted small" style="text-align:center;margin:2px 0 0">Only people on the team list can sign in.</p></form></div>';
   }
   function bindSignin() {
@@ -883,14 +883,14 @@
     var team = s.team.map(whoShort).join(', ');
     var started = fmtTime(s.created), out = fmtTime(s.packedAt || s.created);
     var actKind = s.phase === 'Packing' ? 'pack' : 'ret', actIcon = s.phase === 'Packing' ? 'scan' : 'ret';
-    if (s.overdue) { chipx = chip('Overdue · ' + plural(daysSince(s.packedAt || s.created), 'day'), 'red'); meta = 'Out since ' + fmtDate(s.packedAt || s.created) + ', ' + out + ' · ' + plural(c.packed - c.back, 'item'); action = 'Check gear back'; }
+    if (s.overdue) { chipx = chip('Overdue · ' + plural(daysSince(s.packedAt || s.created), 'day'), 'red'); meta = 'Out since ' + fmtDate(s.packedAt || s.created) + ', ' + out + ' · ' + plural(c.packed - c.back, 'item'); action = 'Check Gear Back'; }
     else if (s.phase === 'Packing') {
       var pd = (s.packDone || []);
-      chipx = chip('Packing', 'y'); meta = pd.length ? namesList(pd) + ' done · ' + c.packed + ' scanned' : 'Started ' + started + ' · ' + c.packed + ' scanned'; action = 'Continue packing';
+      chipx = chip('Packing', 'y'); meta = pd.length ? namesList(pd) + ' done · ' + c.packed + ' scanned' : 'Started ' + started + ' · ' + c.packed + ' scanned'; action = 'Continue Packing';
       var kit = kitCodes(s).length; if (kit) bar = '<div class="bar" style="margin-top:12px"><i style="width:' + Math.min(100, Math.round(c.packed / kit * 100)) + '%"></i></div>';
     }
-    else if (s.phase === 'Checking') { chipx = chip('Checking back', 'v'); meta = 'Out at ' + out + ' · ' + c.back + ' of ' + c.packed + ' back' + (c.missing ? ' · ' + c.missing + ' missing' : ''); action = 'Continue checking'; }
-    else { chipx = chip('Out', 'y'); meta = 'Out at ' + out + ' · ' + plural(c.packed, 'item'); action = 'Check gear back'; }
+    else if (s.phase === 'Checking') { chipx = chip('Checking back', 'v'); meta = 'Out at ' + out + ' · ' + c.back + ' of ' + c.packed + ' back' + (c.missing ? ' · ' + c.missing + ' missing' : ''); action = 'Continue Checking'; }
+    else { chipx = chip('Out', 'y'); meta = 'Out at ' + out + ' · ' + plural(c.packed, 'item'); action = 'Check Gear Back'; }
     return '<button class="card press' + (s.overdue ? ' alert' : '') + '" data-act="open" data-sid="' + esc(s.id) + '">' +
       '<div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(s.shootDate || s.created) + '<div style="flex:1;min-width:0">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chipx + '<span class="muted small" style="display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + esc(team) + ic('chev', 14) + '</span></div>' +
@@ -903,8 +903,8 @@
     var chipx = open ? chip('In progress', 'v') : ck.date === today ? chip('Today', 'v') : due ? chip('Not done yet', 'red') : chip(dayName(ck.date), 'grey');
     var meta = namesList(ck.people) + (open ? ' \u00b7 ' + a.seen + ' checked, ' + a.todo.length + ' to go' : due ? '' : ' \u00b7 planned');
     var pct = a.total ? Math.round((a.seen + a.onShoot.length) / a.total * 100) : 0;
-    var act = open || due || mine ? '<span class="card-act ret">' + ic('scan', 20, 2.3) + '<span>' + (open ? 'Continue check' : 'Start check') + '</span>' + ic('chev', 18, 2.4) + '</span>' : '';
-    return '<button class="card press" data-act="audit-open"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(ck.date) + '<div style="flex:1;min-width:0">' +
+    var act = open || due || mine ? '<span class="card-act ret">' + ic('scan', 20, 2.3) + '<span>' + (open ? 'Continue Check' : 'Start Check') + '</span>' + ic('chev', 18, 2.4) + '</span>' : '';
+    return '<button class="card press ck" data-act="audit-open"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(ck.date) + '<div style="flex:1;min-width:0">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chipx + '<span class="muted small">' + plural(a.total, 'item') + '</span></div>' +
       '<p style="margin:8px 0 0;font-size:17px;font-weight:600">Weekly equipment check</p><p class="muted small clamp1" style="margin:3px 0 0">' + esc(meta) + '</p>' +
       (open ? '<div class="bar" style="margin-top:12px"><i style="width:' + pct + '%;background:var(--ret)"></i></div>' : '') + '</div></div>' + act + '</button>';
@@ -946,7 +946,7 @@
         '<button class="row press" data-act="check-cancel" style="color:var(--red)"><span style="flex:1">Cancel this check</span></button></div>';
     } else {
       h += '<div class="empty" style="padding:36px 24px 20px"><b>No check planned</b>' + (admin ? 'Pick the day and who does it. They get an email.' : 'Chamath plans it and emails the people doing it.') + '</div>';
-      if (admin) h += '<button class="cta press" data-act="check-plan">' + ic('plus', 20, 2.4) + 'Plan a check</button>';
+      if (admin) h += '<button class="cta press" data-act="check-plan">' + ic('plus', 20, 2.4) + 'Plan a Check</button>';
     }
     if (admin) {
       var to = checkTo();
@@ -965,7 +965,7 @@
         var chips = (bad ? chip(bad + ' not found', 'red') : chip('All accounted for', 'ok')) + (n.problems ? chip(plural(n.problems, 'problem'), 'red') : '') + chip((n.seen || 0) + ' checked', 'grey');
         return '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="margin:0;font-size:16px;font-weight:600">' + esc(dayName(c.date)) + '</p><span class="muted small clamp1">' + esc(namesList(c.people)) + '</span></div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + chips + '</div>' +
-          (c.reportUrl ? '<button class="pill press" style="margin-top:14px;width:100%;justify-content:center;height:44px" data-act="check-pdf" data-id="' + esc(c.id) + '">' + ic('down', 16, 2.4) + 'Download report</button>' : '<button class="pill" style="margin-top:14px;width:100%;justify-content:center" disabled>Making the report</button>') + '</div>';
+          (c.reportUrl ? '<button class="pill press" style="margin-top:14px;width:100%;justify-content:center;height:44px" data-act="check-pdf" data-id="' + esc(c.id) + '">' + ic('down', 16, 2.4) + 'Download Report</button>' : '<button class="pill" style="margin-top:14px;width:100%;justify-content:center" disabled>Making the report</button>') + '</div>';
       }).join('') + '</div>';
     }
     return h;
@@ -979,7 +979,7 @@
       var names = k.items.slice(0, 3).map(function (id) { var it = item(S.model, id); return it ? it.name : id; }).join(', ') + (k.items.length > 3 ? ' +' + (k.items.length - 3) : '');
       return '<button class="row press" data-act="kit-open" data-kid="' + esc(k.id) + '" style="min-height:66px"><div class="grow"><p class="clamp1" style="font-weight:600">' + esc(k.name) + '</p><p class="sub clamp1">' + plural(k.items.length, 'item') + (names ? ' · ' + esc(names) : '') + '</p></div>' + ic('chev', 16) + '</button>';
     }).join('') + '</div>';
-    return h + '<button class="btn2 press" style="margin-top:16px" data-act="kit-new">' + ic('plus', 18, 2.4) + ' New kit</button>';
+    return h + '<button class="btn2 press" style="margin-top:16px" data-act="kit-new">' + ic('plus', 18, 2.4) + ' New Kit</button>';
   }
   function renderItems() {
     if (S.filters.itemsView === 'kits') return renderKits();
@@ -1003,7 +1003,7 @@
       '<label style="margin-top:14px;height:44px;border-radius:22px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--fill)"><span class="muted">' + ic('search', 18) + '</span>' +
       '<span class="sr">Search items</span><input id="q" type="search" placeholder="Search name or ID" value="' + esc(f.q) + '" autocomplete="off" autocorrect="off" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:16px"></label>' +
       '<div class="scrollx" style="margin-top:12px">' + filt.map(function (x) { return '<button class="pill press' + (f.items === x[0] ? ' solid' : '') + '" data-act="ifilter" data-f="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
-    if (f.items === 'reprint' && list.length) h += '<p class="muted small" style="margin:14px 4px 0">These items were typed in because the sticker was lost or broken. Print new labels for them.</p>' + (S.me.isAdmin ? '<button class="btn2 press" style="margin-top:10px" data-act="clear-reprint">Mark all as reprinted</button>' : '');
+    if (f.items === 'reprint' && list.length) h += '<p class="muted small" style="margin:14px 4px 0">These items were typed in because the sticker was lost or broken. Print new labels for them.</p>' + (S.me.isAdmin ? '<button class="btn2 press" style="margin-top:10px" data-act="clear-reprint">Mark All as Reprinted</button>' : '');
     if (!list.length) return h + '<div class="empty"><b>No items found</b>Try a different name or ID.</div>';
     var byCat = {};
     list.forEach(function (i) { (byCat[i.cat || 'Miscellaneous'] = byCat[i.cat || 'Miscellaneous'] || []).push(i); });
@@ -1037,9 +1037,9 @@
       var chips = c.missing || c.damaged ? chip(c.back + ' back', 'grey') + (c.missing ? chip(c.missing + ' missing', 'red') : '') + (c.damaged ? chip(c.damaged + ' damaged', 'red') : '') : chip('All ' + c.back + ' back', 'ok');
       h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="margin:0;font-size:16px;font-weight:600;min-width:0">' + esc(s.name) + '</p><span class="muted small">' + fmtDate(s.shootDate) + '</span></div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + chips + '</div><div style="display:flex;gap:8px;margin-top:14px">' +
-        (s.reportUrl ? '<a class="pill press" style="flex:1;justify-content:center;height:44px" href="' + esc(s.reportUrl) + '" target="_blank" rel="noopener">View report</a>' : '<button class="pill" style="flex:1;justify-content:center" disabled>Report pending</button>') +
-        (c.missing || c.damaged ? '<button class="pill press" style="flex:1;justify-content:center" data-act="resend" data-sid="' + esc(s.id) + '">Resend report</button>'
-          : '<button class="pill press on" style="flex:1;justify-content:center" data-act="pack-again" data-sid="' + esc(s.id) + '">Pack again</button>') + '</div></div>';
+        (s.reportUrl ? '<a class="pill press" style="flex:1;justify-content:center;height:44px" href="' + esc(s.reportUrl) + '" target="_blank" rel="noopener">View report</a>' : '<button class="pill" style="flex:1;justify-content:center" disabled>Report Pending</button>') +
+        (c.missing || c.damaged ? '<button class="pill press" style="flex:1;justify-content:center" data-act="resend" data-sid="' + esc(s.id) + '">Resend Report</button>'
+          : '<button class="pill press on" style="flex:1;justify-content:center" data-act="pack-again" data-sid="' + esc(s.id) + '">Pack Again</button>') + '</div></div>';
     });
     return h + '</div>';
   }
@@ -1074,8 +1074,8 @@
     h += '<p class="sec">Add items</p><label style="height:44px;border-radius:22px;display:flex;align-items:center;gap:8px;padding:0 14px;background:var(--fill)"><span class="muted">' + ic('search', 18) + '</span><span class="sr">Search items to add</span>' +
       '<input id="kq" type="search" placeholder="Search name or ID" value="' + esc(f.q) + '" autocomplete="off" autocorrect="off" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:16px"></label>' +
       '<div id="kres">' + kitResultsHtml(f.q) + '</div>';
-    if (!f.isNew) h += '<button class="link press" style="margin-top:18px;color:var(--red)" data-act="kit-delete">Delete kit</button>';
-    h += '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action"><button class="cta press" data-act="kit-save">Save kit</button></div>';
+    if (!f.isNew) h += '<button class="link press" style="margin-top:18px;color:var(--red)" data-act="kit-delete">Delete Kit</button>';
+    h += '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action"><button class="cta press" data-act="kit-save">Save Kit</button></div>';
     return h;
   }
   function keepKitName() { var n = $('#kn'); if (n && S.kitForm) S.kitForm.name = n.value; }
@@ -1098,7 +1098,7 @@
       }).join('') + '</div>' +
       '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action" style="flex-direction:column">' +
       '<p class="muted small" style="text-align:center;margin:0">' + (S.model.testMode ? 'Test mode: the email only goes to you.' : 'They get an email now, one in the morning of the day, and a reminder at 6 pm if it is not finished.') + '</p>' +
-      '<button class="cta press" data-act="cp-save">' + (f.isNew ? 'Plan and email them' : 'Save and email them') + '</button></div>';
+      '<button class="cta press" data-act="cp-save">' + (f.isNew ? 'Plan Check' : 'Save Changes') + '</button></div>';
     return h;
   }
 
@@ -1138,7 +1138,7 @@
         return '<button class="row press" data-act="kit" data-sid="' + esc(s.id) + '" style="min-height:62px"><div class="grow"><p style="font-weight:' + (on ? 600 : 400) + '">' + esc(s.name) + '</p><p class="sub">' + fmtDate(s.shootDate) + ' · ' + plural(Object.keys(s.packed).length, 'item') + '</p></div>' + (on ? tick : '') + '</button>';
       }).join('') + '</div>';
     }
-    h += '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action"><button class="cta press" data-act="create">' + ic('scan', 22, 2.2) + 'Start packing</button></div>';
+    h += '<p class="err" data-err>' + esc(f.err || '') + '</p></div><div class="fade-bottom"></div><div class="bottom-action"><button class="cta press" data-act="create">' + ic('scan', 22, 2.2) + 'Start Packing</button></div>';
     return h;
   }
   /* client suggestions: names come from the Photo Video Board client list */
@@ -1211,8 +1211,8 @@
     h += '</div><div class="fade-bottom"></div>';
     if (s.phase !== 'Closed') {
       h += '<div class="bottom-action">' + (s.phase !== 'Checking' ? '<button class="circ glass press" data-act="edit-items" aria-label="Add or remove items" style="width:56px;height:56px;border-radius:28px">' + ic('edit', 22) + '</button>' : '') +
-        (s.phase === 'Packing' ? '<button class="cta press" data-act="edit-items" style="flex:1">Continue packing</button>' :
-          '<button class="cta press" data-act="check" style="flex:1;background:var(--ret);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 10px 28px rgba(var(--ret-rgb),.2)">' + ic('ret', 22, 2.2) + (s.phase === 'Checking' ? 'Continue checking' : 'Check gear back') + '</button>') + '</div>';
+        (s.phase === 'Packing' ? '<button class="cta press" data-act="edit-items" style="flex:1">Continue Packing</button>' :
+          '<button class="cta press" data-act="check" style="flex:1;background:var(--ret);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 10px 28px rgba(var(--ret-rgb),.2)">' + ic('ret', 22, 2.2) + (s.phase === 'Checking' ? 'Continue Checking' : 'Check Gear Back') + '</button>') + '</div>';
     }
     return h;
   }
@@ -1225,7 +1225,7 @@
       '<div style="margin-top:18vh"><span style="width:96px;height:96px;border-radius:48px;background:var(--green);color:var(--bg);display:flex;align-items:center;justify-content:center;margin:0 auto">' + ic('check', 52, 3) + '</span>' +
       '<h1 class="title" style="margin-top:26px">All ' + c.packed + ' back</h1><p class="muted" style="font-size:15px;margin-top:8px">Nothing missing.' + (c.damaged ? ' ' + plural(c.damaged, 'item') + ' marked damaged.' : ' Nothing damaged.') + '<br>Good shoot, go rest.</p>' + (Object.keys(s.typed || {}).length ? '<p class="small" style="margin-top:14px;color:var(--pack)">' + plural(Object.keys(s.typed).length, 'item') + ' typed in by hand. The report lists them.</p>' : '') + '</div></div>' +
       '<div class="bottom-action" style="flex-direction:column"><p class="muted small" style="text-align:center;margin:0">Report goes to Chamath' + (S.model.testMode ? '' : ', with the team on CC') + '</p>' +
-      '<button class="cta press" data-act="close-session" data-confirm="The shoot closes and the report is sent.">Close and send report</button></div>';
+      '<button class="cta press" data-act="close-session" data-confirm="The shoot closes and the report is sent.">Close Shoot</button></div>';
   }
 
   /* ---------- scanner (packing and checking back) */
@@ -1249,7 +1249,7 @@
         '<div class="cam-overlay" style="top:calc(50% + var(--sat) / 2 - ' + (pack ? 2 : 0) + 'px)"><button class="zoom-btn glass press" data-act="zoom" aria-label="Zoom in for small stickers">2x</button>' +
         '</div></div>' +
         '<div class="panel"><div class="grab"></div><div class="scroll" data-panel></div></div>' +
-        '<div class="scan-foot"><button class="type-link press" data-act="type-open">Can\u2019t scan? Type it</button><button class="foot-btn press" data-act="' + (pack ? 'done-packing' : audit ? 'audit-finish' : 'finish') + '">' + (pack ? 'Done packing' : 'Finish') + ic('chev', 16, 2.4) + '</button></div>' +
+        '<div class="scan-foot"><button class="type-link press" data-act="type-open">Can\u2019t Scan? Type It</button><button class="foot-btn press" data-act="' + (pack ? 'done-packing' : audit ? 'audit-finish' : 'finish') + '">' + (pack ? 'Done Packing' : 'Finish') + ic('chev', 16, 2.4) + '</button></div>' +
         '<div class="cam-flash" data-camflash></div></div>';
       mountedScanner = key;
       startCamera();
@@ -1410,7 +1410,7 @@
       var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
       camMsg('<span class="circ" style="background:var(--fill)">' + ic('camoff', 22) + '</span><b>' + (denied ? 'Camera is off for this app' : 'Camera did not start') + '</b>' +
         '<span class="muted small" style="max-width:300px">' + (denied ? 'iPhone: Settings, Safari, Camera, Allow. Android: tap the lock next to the address, then allow Camera.' : 'Close other apps using the camera, then try again.') + '</span>' +
-        '<button class="pill solid press" data-act="retry-cam">Try camera again</button>');
+        '<button class="pill solid press" data-act="retry-cam">Try Camera Again</button>');
       setLive('Camera off', false);
     });
   }
@@ -1570,8 +1570,8 @@
         '<button class="circ press" style="background:rgba(255,255,255,.08)" data-act="confirm-skip" aria-label="Skip this item">' + ic('x', 18) + '</button></div>' +
         '<div style="display:flex;gap:10px;margin-top:14px">' +
         (au ? '<button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="confirm-damaged">Problem</button><button class="cta press" style="flex:1" data-act="confirm-add">' + ic('check', 20, 2.6) + 'Checked</button>' :
-          pk ? '<button class="cta press" data-act="confirm-add">' + ic('plus', 20, 2.4) + 'Add to this shoot</button>'
-          : '<button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="confirm-damaged">Damaged</button><button class="cta press" style="flex:1" data-act="confirm-add">' + ic('check', 20, 2.6) + (sh.result === 'back' ? 'Back in' : 'Mark as extra') + '</button>') +
+          pk ? '<button class="cta press" data-act="confirm-add">' + ic('plus', 20, 2.4) + 'Add to This Shoot</button>'
+          : '<button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="confirm-damaged">Damaged</button><button class="cta press" style="flex:1" data-act="confirm-add">' + ic('check', 20, 2.6) + (sh.result === 'back' ? 'Back In' : 'Mark as Extra') + '</button>') +
         '</div></div>';
       return;
     }
@@ -1585,9 +1585,9 @@
         '<p class="sec" style="margin-top:14px">Why are you typing it?</p><div style="display:flex;flex-wrap:wrap;gap:8px">' +
         ['Sticker missing', 'Sticker damaged', 'Sticker won\u2019t scan'].map(function (r) { return '<button class="pill press' + (sh.reason === r ? ' on' : '') + '" data-act="type-reason" data-r="' + esc(r) + '">' + (sh.reason === r ? ic('check', 16, 2.4) : '') + esc(r) + '</button>'; }).join('') + '</div>' +
         '<p class="muted small" style="margin:10px 4px 0">It goes on the sticker reprint list.</p>' +
-        (pk2 ? '<button class="cta press" style="margin-top:16px" data-act="type-save">Add to this shoot</button>' :
+        (pk2 ? '<button class="cta press" style="margin-top:16px" data-act="type-save">Add to This Shoot</button>' :
           '<div style="display:flex;gap:10px;margin-top:16px"><button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="type-save" data-dmg="1">' + (au2 ? 'Problem' : 'Damaged') + '</button>' +
-          '<button class="cta press" style="flex:1" data-act="type-save">' + ic('check', 20, 2.6) + (au2 ? 'Checked' : 'Back in') + '</button></div>');
+          '<button class="cta press" style="flex:1" data-act="type-save">' + ic('check', 20, 2.6) + (au2 ? 'Checked' : 'Back In') + '</button></div>');
       root.innerHTML = '<div class="scrim" data-act="close-sheet"></div><div class="sheet glass" role="dialog" aria-modal="true">' + h + '</div>';
       var tin = $('#tid');
       tin.oninput = function () {
@@ -1604,8 +1604,8 @@
       h = '<div style="text-align:center;padding-top:10px"><span class="badge" style="background:rgba(var(--pack-rgb),.16);color:var(--pack)">' + ic('warn', 28) + '</span>' +
         '<h2 class="h2" style="margin-top:14px">' + esc(sh.label) + ' is out on another shoot</h2>' +
         '<p class="muted" style="margin:8px 0 0">It was packed for <b style="color:var(--text)">' + esc(o.name) + '</b>' + (o.by ? ' by ' + esc(first(o.by)) : '') + (o.since ? ' on ' + fmtDate(o.since) : '') + ' and never checked back.</p></div>' +
-        '<button class="cta press" style="margin-top:22px;background:var(--pack)" data-act="move">Move it to this shoot</button>' +
-        '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Skip this item</button>' +
+        '<button class="cta press" style="margin-top:22px;background:var(--pack)" data-act="move">Move It to This Shoot</button>' +
+        '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Skip This Item</button>' +
         '<p class="muted small" style="text-align:center;margin:14px 0 0">Moving it marks it back on ' + esc(o.name) + '.</p>';
     } else if (sh.type === 'done') {
       var codes = Object.keys(s.packed), kit = kitCodes(s), skipped = sortCodes(kit.filter(function (k) { return !s.packed[k]; }));
@@ -1625,13 +1625,13 @@
         var on = andList(others.map(function (o) { return whoShort(o.email); }));
         h += '<div class="group" style="margin-top:18px"><div class="row" style="gap:12px"><span class="badge" style="width:36px;height:36px;flex:none;background:rgba(var(--pack-rgb),.16);color:var(--pack)">' + ic('scan', 18, 2.3) + '</span>' +
           '<div class="grow"><p>' + esc(on) + (others.length === 1 ? ' is' : ' are') + ' still packing</p><p class="sub">Last scan ' + esc(ago(new Date(Math.max.apply(null, others.map(function (o) { return o.at; }))).toISOString())) + '</p></div></div></div>' +
-          '<button class="cta press" style="margin-top:14px" data-act="confirm-packing" data-confirm="Your part of the packing is marked done.">I\u2019m done, ' + esc(on) + ' will finish</button>' +
-          '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-force="1" data-confirm="The gear goes out and the team gets the email.">Everyone is done, head out</button>' +
+          '<button class="cta press" style="margin-top:14px" data-act="confirm-packing" data-confirm="Your part of the packing is marked done.">I\u2019m Done</button>' +
+          '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-force="1" data-confirm="The gear goes out and the team gets the email.">Everyone\u2019s Done</button>' +
           '<p class="muted small" style="text-align:center;margin:12px 0 0">The gear out email goes when the last person taps Done packing.</p>';
-      } else h += '<button class="cta press" style="margin-top:18px" data-act="confirm-packing" data-confirm="The gear goes out and the team gets the email.">Confirm packing</button>';
-      if (codes.length && s.phase === 'Packing' && s.shootDate <= todayIso()) h += '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-back="1" data-confirm="The shoot is logged as out and back, then closed.">The shoot is over, it\u2019s all back</button>' +
-        '<p class="muted small" style="text-align:center;margin:10px 0 0">Forgot to pack in the app? Scan what was taken, then tap this. It logs the shoot and closes it.</p>';
-      h += '<button class="link press" style="margin-top:4px" data-act="close-sheet">Keep scanning</button>';
+      } else h += '<button class="cta press" style="margin-top:18px" data-act="confirm-packing" data-confirm="The gear goes out and the team gets the email.">Confirm Packing</button>';
+      if (codes.length && s.phase === 'Packing' && s.shootDate <= todayIso()) h += '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-back="1" data-confirm="The shoot is logged as out and back, then closed.">Already Back</button>' +
+        '<p class="muted small" style="text-align:center;margin:10px 0 0">Forgot to pack in the app? Scan what was taken, then tap Already Back. The shoot is logged and closed.</p>';
+      h += '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Go Back</button>';
     } else if (sh.type === 'finish') {
       var c = counts(s), missing = sortCodes(Object.keys(s.packed).filter(function (k) { return !s.back[k]; })), dmg = Object.keys(s.damaged);
       h = sheetHead('Finish checking') + '<div style="text-align:center;margin-top:10px"><span class="badge" style="background:rgba(var(--red-rgb),.16);color:var(--red)">' + ic('warn', 28) + '</span>' +
@@ -1639,8 +1639,9 @@
         '<div class="group" style="margin-top:16px">' + missing.slice(0, 6).map(function (k) { var it = item(S.model, k) || {}; return '<div class="row"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0">' + esc(it.name) + '</span>' + chip('Missing', 'red') + '</div>'; }).join('') +
         dmg.slice(0, 3).map(function (k) { var it = item(S.model, k) || {}; return '<div class="row"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0">' + esc(it.name) + '</span>' + chip('Damaged', 'red') + '</div>'; }).join('') + '</div>' +
         (Object.keys(s.typed || {}).length ? '<p class="small" style="margin:12px 4px 0;color:var(--pack)">' + plural(Object.keys(s.typed).length, 'item') + ' typed in by hand. The report lists them.</p>' : '') +
-        '<button class="cta press" style="margin-top:18px" data-act="save-later">Save for now, finish at the office</button>' +
-        '<button class="btn2 press" style="margin-top:10px" data-act="close-session" data-confirm="The shoot closes with ' + plural(c.missing, 'item') + ' marked missing.">Close and send report</button>' +
+        '<button class="cta press" style="margin-top:18px" data-act="save-later">Save for Later</button>' +
+        '<button class="btn2 press" style="margin-top:10px" data-act="close-session">Close Shoot</button>' +
+        '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Go Back</button>' +
         '<p class="muted small" style="text-align:center;margin:12px 0 0">Saving keeps this shoot open. Anyone can carry on checking later, on any phone. Close only when everything is done.</p>';
     } else if (sh.type === 'damaged') {
       var it2 = item(S.model, sh.code) || {};
@@ -1649,7 +1650,7 @@
         '<textarea id="dn" class="note" rows="3" placeholder="Front element scratched">' + esc(sh.note || '') + '</textarea>' +
         '<label class="pill press" style="margin-top:10px">' + ic('photo', 16) + (sh.photo ? 'Photo added' : 'Add a photo') + '<input type="file" accept="image/*" capture="environment" data-photo hidden></label>' +
         (sh.photo ? '<img src="' + sh.photo + '" alt="Damage photo" style="display:block;margin-top:10px;max-height:140px;border-radius:14px">' : '') +
-        '<button class="cta red press" style="margin-top:20px" data-act="save-damaged">Mark damaged</button>';
+        '<button class="cta red press" style="margin-top:20px" data-act="save-damaged">Mark Damaged</button>';
     } else if (sh.type === 'problem') {
       var pi = item(S.model, sh.code) || {};
       h = sheetHead('What is wrong?') + '<p style="margin:16px 4px 0;font-size:17px;font-weight:600">' + esc(sh.code + ' \u00b7 ' + (pi.name || '')) + '</p>' +
@@ -1662,25 +1663,25 @@
         '<label class="pill press" style="margin-top:10px">' + ic('photo', 16) + (sh.photo ? 'Photo added' : 'Add a photo') + '<input type="file" accept="image/*" capture="environment" data-photo hidden></label>' +
         (sh.photo ? '<img src="' + sh.photo + '" alt="Problem photo" style="display:block;margin-top:10px;max-height:140px;border-radius:14px">' : '') +
         (sh.err ? '<p class="err">' + esc(sh.err) + '</p>' : '') +
-        '<button class="cta red press" style="margin-top:20px" data-act="save-problem">Save problem</button>';
+        '<button class="cta red press" style="margin-top:20px" data-act="save-problem">Save Problem</button>';
     } else if (sh.type === 'auditfinish') {
       var fck = activeCheck(), fa = auditCounts(S.model, fck), todo = sortCodes(fa.todo);
       var canFinish = S.me.isAdmin || fck.people.indexOf(S.me.email) > -1;
       var willMiss = todo.filter(function (k) { var x = item(S.model, k) || {}; return x.status !== 'Missing' && x.cond !== 'Out of service'; }).length;
       var finishBtn = function (primary) {
         if (!canFinish) return '<p class="muted small" style="text-align:center;margin:14px 0 0">Only ' + esc(namesList(fck.people.concat(fck.people.indexOf('chamath@eyestudio.ae') > -1 ? [] : ['chamath@eyestudio.ae']))) + ' can finish this check. Your scans are saved.</p>';
-        return '<button class="' + (primary ? 'cta' : 'btn2') + ' press" style="margin-top:' + (primary ? 20 : 10) + 'px" data-act="audit-close"' + (willMiss ? ' data-confirm="' + willMiss + ' items will be marked missing and the report is made."' : ' data-confirm="The check finishes and the report is made."') + '>' + (willMiss > 20 ? 'Finish anyway, mark ' + willMiss + ' missing' : 'Finish and send report') + '</button>';
+        return '<button class="' + (primary ? 'cta' : 'btn2') + ' press" style="margin-top:' + (primary ? 20 : 10) + 'px" data-act="audit-close"' + (willMiss ? ' data-confirm="' + willMiss + ' items will be marked missing and the report is made."' : ' data-confirm="The check finishes and the report is made."') + '>' + (willMiss ? 'Finish Anyway' : 'Finish Check') + '</button>';
       };
       if (!todo.length) {
         h = sheetHead('Finish the check') + '<div style="text-align:center;margin-top:10px"><span class="badge" style="background:rgba(var(--green-rgb),.16);color:var(--green)">' + ic('check', 30, 2.6) + '</span>' +
           '<h2 class="h2" style="margin-top:14px">Everything accounted for</h2><p class="muted" style="margin:6px 0 0">' + fa.seen + ' checked \u00b7 ' + fa.onShoot.length + ' on shoots' + (fa.problems ? ' \u00b7 ' + plural(fa.problems, 'problem') : '') + '</p></div>' +
-          finishBtn(true);
+          finishBtn(true) + '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Go Back</button>';
       } else {
         h = sheetHead('Finish the check') + '<div style="text-align:center;margin-top:10px"><span class="badge" style="background:rgba(var(--red-rgb),.16);color:var(--red)">' + ic('warn', 28) + '</span>' +
           '<h2 class="h2" style="margin-top:14px">' + plural(todo.length, 'item') + ' not checked yet</h2><p class="muted" style="margin:6px 0 0">Have one more look around.</p></div>' +
           '<div class="group" style="margin-top:16px">' + todo.slice(0, 5).map(function (k) { var it = item(S.model, k) || {}; return '<div class="row"><span class="id">' + esc(k) + '</span><span style="flex:1;min-width:0" class="clamp1">' + esc(it.name) + '</span></div>'; }).join('') +
           (todo.length > 5 ? '<div class="row muted"><span style="flex:1">and ' + (todo.length - 5) + ' more</span></div>' : '') + '</div>' +
-          '<button class="cta press" style="margin-top:18px" data-act="audit-later">Save for now, finish later</button>' + finishBtn(false) +
+          '<button class="cta press" style="margin-top:18px" data-act="audit-later">Save for Later</button>' + finishBtn(false) + '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Go Back</button>' +
           (canFinish ? '<p class="muted small" style="text-align:center;margin:12px 0 0">Finishing marks anything not checked as missing, apart from out of service gear. Scan it any time to clear it.</p>' : '');
       }
       if (canFinish) h += '<p class="muted small" style="text-align:center;margin:12px 0 0">Next you download the report and reply all to the check email with it.</p>';
@@ -1689,21 +1690,20 @@
         '<h2 class="h2" style="margin-top:14px">' + esc(dayName(sh.date)) + '</h2><p class="muted" style="margin:6px 0 0">' + esc(sh.summary) + '</p></div>' +
         '<div class="group" style="margin-top:18px"><div class="row"><span class="stepno">1</span><span style="flex:1">Download the report</span></div>' +
         '<div class="row"><span class="stepno">2</span><span style="flex:1">Open the check email and reply all with the PDF attached</span></div></div>' +
-        (sh.ready ? '<button class="cta press" style="margin-top:18px" data-act="check-pdf" data-id="' + esc(sh.cid) + '">' + ic('down', 20, 2.4) + 'Download report</button>' :
-          '<button class="cta" style="margin-top:18px;opacity:.6" disabled>' + (S.online ? 'Making the report\u2026' : 'Waiting for signal to make the report') + '</button>') +
+        (sh.ready ? '<button class="cta press" style="margin-top:18px" data-act="check-pdf" data-id="' + esc(sh.cid) + '">' + ic('down', 20, 2.4) + 'Download Report</button>' :
+          '<button class="cta" style="margin-top:18px;opacity:.6" disabled>' + (S.online ? 'Making the Report\u2026' : 'Waiting for Signal') + '</button>') +
         '<p class="muted small" style="text-align:center;margin:12px 0 0">You can also download it later from the Check tab.</p>';
     } else if (sh.type === 'checkcancel') {
       var cc0 = activeCheck();
       h = sheetHead('Cancel this check?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(cc0 ? dayName(cc0.date) + ' \u00b7 ' + namesList(cc0.people) : '') + '. Anything scanned for it is cleared and they get an email that it is off.</p>' +
-        '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="check-cancel-yes">Cancel check</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep it</button>';
-    } else if (sh.type === 'sure') {
-      h = sheetHead('Are you sure?', 'sure-back') +
-        (sh.line ? '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(sh.line) + '</p>' : '') +
-        '<button class="cta press" style="margin-top:18px" data-act="' + sh.act + '" data-sure="1"' + (sh.force ? ' data-force="1"' : '') + (sh.back ? ' data-back="1"' : '') + '>' + esc(sh.label) + '</button>' +
-        '<button class="btn2 press" style="margin-top:10px" data-act="sure-back">Go back</button>';
+        '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="check-cancel-yes">Cancel Check</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep It</button>';
+    } else if (sh.type === 'boardskip') {
+      h = sheetHead('Remove this shoot?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(sh.g.client + ' \u00b7 ' + fmtDate(sh.g.day)) + '. Use this when no gear went out, so it stops showing as not packed.</p>' +
+        '<button class="cta red press" style="margin-top:18px" data-act="board-skip">Remove</button>' +
+        '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Go Back</button>';
     } else if (sh.type === 'remove') {
       h = sheetHead('Remove item') + '<p style="margin:16px 4px 0;font-size:16px">Remove <b>' + esc(sh.label) + '</b> from this shoot?</p>' +
-        '<button class="cta red press" style="margin-top:18px" data-act="remove" data-code="' + esc(sh.code) + '">Remove</button><button class="link press" data-act="close-sheet">Keep it</button>';
+        '<button class="cta red press" style="margin-top:18px" data-act="remove" data-code="' + esc(sh.code) + '">Remove</button><button class="link press" data-act="close-sheet">Keep It</button>';
     } else if (sh.type === 'list') {
       h = sheetHead(sh.title) + '<div class="group" style="margin-top:12px">' + (sh.codes.length ? sh.codes.map(function (k) {
         var it = item(S.model, k) || {}; var tags = sh.tags && sh.tags[k] ? sh.tags[k] : (s && S.view !== 'audit' ? (s.typed && s.typed[k] ? chip('Typed', 'y') : '') + (s.damaged[k] ? chip('Damaged', 'red') : '') : '');
@@ -1717,16 +1717,16 @@
         (S.me.isAdmin ? '<button class="row press" data-act="ask-delete" style="color:var(--red)"><span style="flex:1">Delete this shoot</span>' + ic('trash', 18) + '</button>' : '') + '</div>';
     } else if (sh.type === 'kitdel') {
       h = sheetHead('Delete this kit?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc((S.kitForm && S.kitForm.name) || '') + '. Shoots already started from it keep their items.</p>' +
-        '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="kit-delete-yes">Delete kit</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep it</button>';
+        '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="kit-delete-yes">Delete Kit</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep It</button>';
     } else if (sh.type === 'delete') {
       h = sheetHead('Delete shoot') + '<p style="margin:16px 4px 0;font-size:15px">Delete <b>' + esc(s.name) + '</b>? All its scans are removed and every item goes back to In. This cannot be undone.</p>' +
-        '<button class="cta red press" style="margin-top:18px" data-act="delete-session">Delete shoot</button><button class="link press" data-act="close-sheet">Keep it</button>';
+        '<button class="cta red press" style="margin-top:18px" data-act="delete-session">Delete Shoot</button><button class="link press" data-act="close-sheet">Keep It</button>';
     } else if (sh.type === 'account') {
       h = sheetHead('Account') + '<div class="group" style="margin-top:12px"><div class="row"><span class="muted" style="flex:1">Name</span><span>' + esc(S.me.name) + '</span></div>' +
         '<div class="row"><span class="muted" style="flex:1">Email</span><span>' + esc(S.me.email) + '</span></div>' +
         (S.me.isAdmin ? '<div class="row"><span class="muted" style="flex:1">Emails</span><span>' + (S.model.testMode ? 'Test mode, only you' : 'Team gets CC') + '</span></div>' : '') + '</div>' +
-        '<button class="btn2 press" style="margin-top:14px" data-act="refresh">Refresh data</button>' +
-        '<button class="link press" style="color:var(--red);margin-top:6px" data-act="signout">Sign out</button>';
+        '<button class="btn2 press" style="margin-top:14px" data-act="refresh">Refresh Data</button>' +
+        '<button class="link press" style="color:var(--red);margin-top:6px" data-act="signout">Sign Out</button>';
     }
     root.innerHTML = '<div class="scrim" data-act="close-sheet"></div><div class="sheet glass" role="dialog" aria-modal="true">' + h + '</div>';
     var photo = $('[data-photo]', root);
@@ -1749,16 +1749,9 @@
   }
 
   /* ------------------------------------------------------------ actions */
-  /* Final steps ask "Are you sure?" first, so a stray tap can't finish a check, close a shoot or send the gear out. */
-  var TWO_TAP = { 'audit-close': 1, 'confirm-packing': 1, 'close-session': 1 };
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-act]'); if (!el) return;
     var a = el.dataset.act, s = currentSession();
-    if (TWO_TAP[a] && !el.dataset.sure) {
-      S.sheet = { type: 'sure', act: a, label: el.textContent, line: el.dataset.confirm || '', force: el.dataset.force || '', back: el.dataset.back || '', prev: S.sheet };
-      renderSheet(); return;
-    }
-    if (a === 'sure-back') { S.sheet = S.sheet && S.sheet.prev; renderSheet(); return; }
     switch (a) {
       case 'tab': goTab(el.dataset.tab); break;
       case 'new': openNew(''); break;
@@ -1826,10 +1819,12 @@
       case 'create': createSession(); break;
       case 'board-pick': { var bp = boardOpen()[+el.dataset.i]; if (!bp) break; openFromBoard(bp); go('new'); break; }
       case 'board-log': { var bl = boardMissed()[+el.dataset.i]; if (!bl) break; openFromBoard(bl); go('new'); break; }
+      case 'board-skip-ask': { var bq = boardMissed()[+el.dataset.i]; if (!bq) break; S.sheet = { type: 'boardskip', g: bq }; renderSheet(); break; }
       case 'board-skip': {
-        var bs = boardMissed()[+el.dataset.i]; if (!bs) break;
+        var bs = S.sheet && S.sheet.g; if (!bs) break;
         enqueue({ type: 'skipBoard', body: { keys: bs.keys.join(',') } });
-        toast({ title: bs.client + ' cleared', sub: 'Marked as no gear went out', kind: 'grey' });
+        S.sheet = null; renderSheet(); render();
+        toast({ title: bs.client + ' removed', sub: 'It no longer asks to be packed', kind: 'grey' });
         break;
       }
       case 'board-fill': {

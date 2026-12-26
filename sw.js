@@ -1,6 +1,6 @@
 /* Keeps the app shell on the phone so it opens with no signal. Data calls always go to the network. */
-var CACHE = 'et-shell-v16';
-var SHELL = ['./', 'index.html', 'styles.css?v=16', 'app.js?v=16', 'config.js?v=16', 'scan-worker.js', 'vendor/jsQR.js',
+var CACHE = 'et-shell-v17';
+var SHELL = ['./', 'index.html', 'styles.css?v=17', 'app.js?v=17', 'config.js?v=17', 'scan-worker.js', 'vendor/jsQR.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', function (e) {
