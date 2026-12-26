@@ -126,6 +126,12 @@
 
   /* ------------------------------------------------------------ shell */
   function render() {
+    // keep the scroll position when the page redraws (ticking items, filters, background updates)
+    var m0 = $('.main'), top = m0 ? m0.scrollTop : 0;
+    draw();
+    var m1 = $('.main'); if (m1 && top) m1.scrollTop = top;
+  }
+  function draw() {
     if (!S.token) return renderSignIn();
     if (!S.d) { $('#app').innerHTML = '<div class="loading">Loading the dashboard…</div>'; return; }
     if (!S.me || !S.me.isAdmin) { $('#app').innerHTML = '<div class="signin"><div class="card"><h1>Admins only</h1><p>This dashboard is for admins. Use the Equipment Tracker app on your phone.</p><a class="btn" href="./">Open the app</a></div></div>'; return; }
