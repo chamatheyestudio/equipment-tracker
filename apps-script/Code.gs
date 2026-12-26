@@ -1762,7 +1762,7 @@ function checkReportClassic(c, m, d, n) {
       return { color: L.red, who: first_(nameOf(d.seen[k].by)), note: problemHtml(L, String(d.seen[k].problem)) + (again ? ' · also on ' + esc(dayLabel(d.prev.Date)) : ''), noteColor: L.red };
     });
   if (found.length) h += head('Found again', L.green, found.length) +
-    rows(found, function (k) { return { color: L.green, who: first_(nameOf(d.seen[k].by)) }; });
+    rows(found, function (k) { return { color: L.green, who: first_(nameOf(d.seen[k].by)), note: 'Back in', noteColor: L.green }; });
   if (backin.length) h += head('Back early', L.yellow, backin.length) +
     rows(backin, function (k) { return { color: L.yellow, who: first_(nameOf(d.seen[k].by)), note: 'Was on ' + esc(d.shootName[d.backin[k]] || 'a shoot') + '. Now checked back in', noteColor: L.yellow }; });
 
@@ -1777,7 +1777,7 @@ function checkReportClassic(c, m, d, n) {
     h += sub(CAT_NAMES[cat] || cat, list.length) + rows(list, function (k) {
       var s = d.seen[k], it = m[k] || {}, sid = String(it.Session);
       if (s) {
-        var note = s.problem ? problemHtml(L, String(s.problem)) : d.found[k] ? 'Found again' : s.typed ? 'Typed in' + (/^typed in$/i.test(s.typed) ? '' : ' · ' + esc(s.typed)) : '';
+        var note = s.problem ? problemHtml(L, String(s.problem)) : d.found[k] ? 'Back in' : s.typed ? 'Typed in' + (/^typed in$/i.test(s.typed) ? '' : ' · ' + esc(s.typed)) : '';
         var nc = s.problem ? L.red : d.found[k] ? L.green : L.yellow;
         if (s.auto && !s.problem) return { color: L.violet, who: '✓ Not moved', whoColor: L.name };
         return { color: s.problem ? L.red : L.violet, who: '✓ ' + first_(nameOf(s.by)), whoColor: L.violet, note: note, noteColor: nc };
