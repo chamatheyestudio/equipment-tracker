@@ -285,6 +285,15 @@ textarea.inp { height: 72px; padding: 10px 12px; resize: vertical; }
 .syncing::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--pack); margin: 0 5px 1px 0; animation: blink 1s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: .25; } }
 
+/* combine */
+.keep-list { display: flex; flex-direction: column; gap: 6px; }
+.keep-opt { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--line2); background: var(--card); text-align: left; }
+.keep-opt .grow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.keep-opt:hover { border-color: rgba(255,255,255,.25); }
+.keep-opt.on { border-color: rgba(var(--green-rgb), .6); background: rgba(var(--green-rgb), .07); }
+.keep-opt.on .small { color: var(--green); }
+.keep-opt:not(.on) .grow { color: var(--muted); }
+
 /* a click outside a form nudges it instead of closing it */
 .modal.nudge { animation: nudge .32s cubic-bezier(.3,.7,.4,1); }
 .drawer.show.nudge { animation: nudgeX .32s cubic-bezier(.3,.7,.4,1); }

@@ -1,6 +1,6 @@
 {
-  "name": "EyeStudio Equipment Tracker",
-  "short_name": "Equipment",
+  "name": "EyeStudio Loadout",
+  "short_name": "Loadout",
   "description": "Scan shoot gear out and back in.",
   "start_url": "./",
   "scope": "./",

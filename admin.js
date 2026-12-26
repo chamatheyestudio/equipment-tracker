@@ -272,7 +272,7 @@
     all.forEach(function (i) { if (!gone(i)) n.active++; n[i.cond] = (n[i.cond] || 0) + 1; });
     var segs = [['active', 'All', n.active]].concat(TAGS.map(function (t) { return [t.k, t.l, n[t.k] || 0]; }));
     if (n['Out of service']) segs.push(['Out of service', 'Out of service (old tag)', n['Out of service']]);
-    if (n.Duplicate) segs.push(['Duplicate', 'Removed duplicates', n.Duplicate]);
+    if (n.Duplicate) segs.push(['Duplicate', 'Removed codes', n.Duplicate]);
     var nSticker = all.filter(function (i) { return i.reprint && !gone(i); }).length;
     var cats = S.d.cats.slice().sort(function (a, b) { return catRank(a) - catRank(b); });
     var ids = list.map(function (i) { return i.id; }), nSel = ids.filter(function (i) { return S.sel[i]; }).length;
@@ -302,7 +302,7 @@
     return '<div class="bulk' + (ids.length ? ' show' : '') + '"><b>' + ids.length + ' selected</b>' +
       '<div class="menu-wrap"><button class="btn" data-act="tag-menu">' + ic('tag', 16) + 'Set Tag</button><div class="menu" id="tagmenu">' +
       TAGS.map(function (t) { return '<button data-settag="' + esc(t.k) + '"><i class="sw" style="background:' + t.sw + '"></i><div>' + esc(t.l) + '<small>' + esc(t.d) + '</small></div></button>'; }).join('') + '</div></div>' +
-      '<button class="btn" data-act="print-sel">' + ic('qr', 16) + 'Print QR Codes</button>' + (S.f.sticker ? '<button class="btn" data-act="stickers-done">' + ic('check', 16, 2.4) + 'Stickers Done</button>' : '') + '<button class="btn ghost" data-act="clear-sel">Clear</button></div>';
+      '<button class="btn" data-act="print-sel">' + ic('qr', 16) + 'Print QR Codes</button>' + (ids.length > 1 ? '<button class="btn" data-act="combine-sel">' + ic('kit', 16) + 'Combine Into One</button>' : '') + (S.f.sticker ? '<button class="btn" data-act="stickers-done">' + ic('check', 16, 2.4) + 'Stickers Done</button>' : '') + '<button class="btn ghost" data-act="clear-sel">Clear</button></div>';
   }
 
   function itemDrawer(id) {
@@ -366,6 +366,28 @@
   }
   function kitErr(m) { var e = $('#k-err'); e.hidden = false; e.textContent = m; }
 
+  /* ----------------------------------------------------- combine items */
+  function combineModal(ids) {
+    var list = ids.map(item).filter(Boolean).sort(function (a, b) { return a.id.localeCompare(b.id); });
+    if (list.length < 2) return;
+    var base = String(list[0].name || '').trim();
+    var same = list.every(function (i) { return String(i.name).trim().toLowerCase() === base.toLowerCase(); });
+    S.combine = { ids: list.map(function (i) { return i.id; }), keep: list[0].id, name: same ? base + ' (set of ' + list.length + ')' : base };
+    drawCombine();
+    setTimeout(function () { var n = $('#c-name'); n.focus(); n.select(); }, 30);
+  }
+  function drawCombine() {
+    var f = S.combine, nm = $('#c-name'); if (nm) f.name = nm.value;
+    $('#modal').innerHTML = '<div class="modal-bg" data-act="nudge"><div class="modal wide" role="dialog" aria-label="Combine items"><h2>Combine Into One</h2><p class="lead">For gear that lives together in one box. It becomes one item with one QR code for the box.</p>' +
+      '<div class="field"><label>Code to keep</label><div class="keep-list">' + f.ids.map(function (id) {
+        var i = item(id), on = f.keep === id;
+        return '<button class="keep-opt' + (on ? ' on' : '') + '" data-act="combine-keep" data-id="' + esc(id) + '"><span class="code">' + esc(id) + '</span><span class="grow">' + esc(i.name) + '</span><span class="small ' + (on ? '' : 'faint') + '">' + (on ? 'Keeps this code' : 'Removed') + '</span></button>';
+      }).join('') + '</div></div>' +
+      '<div class="field"><label for="c-name">Name for the box</label><input class="inp" id="c-name" value="' + esc(f.name) + '"></div>' +
+      '<p class="muted small" style="margin:-4px 0 14px">' + esc(f.keep) + ' goes on the Needs sticker list so you can print one code for the box. Kits that used the other codes switch to ' + esc(f.keep) + '.</p>' +
+      '<p class="err" id="c-err" hidden></p><div class="foot"><button class="btn ghost" data-act="modal-close">Go Back</button><button class="btn y" data-act="combine-save">Combine ' + f.ids.length + ' Into One</button></div></div></div>';
+  }
+
   /* -------------------------------------------------------- duplicates */
   function pageDuplicates() {
     var groups = dupGroups();
@@ -378,9 +400,9 @@
           return '<div class="dup-row"><span class="code">' + esc(i.id) + '</span><span class="muted small">' + (i.status === 'Out' ? 'Out on a shoot' : i.status === 'Missing' ? 'Missing' : 'In') + (i.cond !== 'OK' ? ' · ' + esc(i.cond) : '') + (i.lastSeen ? ' · scanned ' + ago(i.lastSeen) : '') + '</span>' +
             '<button class="pick' + (p === 'keep' ? ' keep' : '') + '" data-dup="' + esc(g.key) + '" data-id="' + esc(i.id) + '" data-v="keep">Keep</button><button class="pick' + (p === 'drop' ? ' drop' : '') + '" data-dup="' + esc(g.key) + '" data-id="' + esc(i.id) + '" data-v="drop">Remove</button></div>';
         }).join('') +
-        '<div class="foot"><button class="btn ghost" data-act="dup-ok" data-key="' + esc(g.key) + '">These Are Separate Items</button><button class="btn' + (keepId && drops.length ? ' y' : '') + '" data-act="dup-merge" data-key="' + esc(g.key) + '"' + (keepId && drops.length ? '' : ' disabled') + '>Remove ' + (drops.length || '') + ' ' + (drops.length === 1 ? 'Code' : 'Codes') + '</button></div></section>';
+        '<div class="foot"><button class="btn ghost" data-act="dup-ok" data-key="' + esc(g.key) + '">These Are Separate Items</button><button class="btn" data-act="combine-dup" data-key="' + esc(g.key) + '">' + ic('kit', 16) + 'Combine Into One</button><button class="btn' + (keepId && drops.length ? ' y' : '') + '" data-act="dup-merge" data-key="' + esc(g.key) + '"' + (keepId && drops.length ? '' : ' disabled') + '>Remove ' + (drops.length || '') + ' ' + (drops.length === 1 ? 'Code' : 'Codes') + '</button></div></section>';
     }).join('');
-    return '<div class="head"><div><h1>Duplicates</h1><p>Items with the same name. Keep the code on the sticker and remove the extra ones, or mark them as separate items.</p></div></div>' +
+    return '<div class="head"><div><h1>Duplicates</h1><p>Items with the same name. Keep one code and remove the rest, combine them into one item if they live in one box, or mark them as separate items.</p></div></div>' +
       (h ? '<div class="dups">' + h + '</div>' : '<div class="card empty">No possible duplicates left.</div>');
   }
 
@@ -585,6 +607,17 @@
         return load(true);
       }).catch(function (err) { a.disabled = false; a.textContent = 'Add Item'; er.hidden = false; er.textContent = err.message; });
     }
+    if (x === 'combine-dup') { var gg = dupGroups().filter(function (z) { return z.key === a.dataset.key; })[0]; return combineModal(gg.items.map(function (i) { return i.id; })); }
+    if (x === 'combine-sel') return combineModal(Object.keys(S.sel).filter(function (k) { return S.sel[k]; }));
+    if (x === 'combine-keep') { S.combine.name = $('#c-name').value; S.combine.keep = a.dataset.id; return drawCombine(); }
+    if (x === 'combine-save') {
+      var cf = S.combine; cf.name = $('#c-name').value.trim();
+      if (!cf.name) { var ce = $('#c-err'); ce.hidden = false; ce.textContent = 'Give the box a name.'; return; }
+      a.disabled = true; a.textContent = 'Combining…';
+      var drops = cf.ids.filter(function (i) { return i !== cf.keep; });
+      return act('combineItems', { keep: cf.keep, drop: drops, name: cf.name }, function () { $('#modal').innerHTML = ''; S.sel = {}; toast('Combined into ' + cf.keep, cf.name + ' · on the Needs sticker list', '', { label: 'Print QR', fn: function () { printLabels([cf.keep]); } }); })
+        .catch(function (err) { a.disabled = false; a.textContent = 'Combine ' + cf.ids.length + ' Into One'; var ce = $('#c-err'); if (ce) { ce.hidden = false; ce.textContent = err.message; } });
+    }
     if (x === 'dup-ok') return act('dupDismiss', { key: a.dataset.key }, function () { toast('Kept as separate items'); });
     if (x === 'dup-merge') {
       var pp = S.dup[a.dataset.key] || {}, keep = Object.keys(pp).filter(function (k) { return pp[k] === 'keep'; })[0], drop = Object.keys(pp).filter(function (k) { return pp[k] === 'drop'; });
@@ -620,7 +653,7 @@
     if (e.key === 'Enter') {
       if (e.target.id === 's-email') $('[data-act="send-code"]').click();
       if (e.target.id === 's-code') $('[data-act="verify"]').click();
-      if (e.target.closest && e.target.closest('.modal') && e.target.tagName === 'INPUT') $('[data-act="add-save"]').click();
+      if (e.target.closest && e.target.closest('.modal') && e.target.tagName === 'INPUT') { var sv = $('[data-act="add-save"]') || $('[data-act="combine-save"]'); if (sv) sv.click(); }
     }
   });
   window.addEventListener('hashchange', function () { var p = location.hash.slice(1); if (p && p !== S.page && ['overview', 'shoots', 'planned', 'equipment', 'kits', 'duplicates'].indexOf(p) > -1) { S.page = p; render(); } });

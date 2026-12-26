@@ -1,5 +1,5 @@
 /**
- * EyeStudio Equipment Tracker API (Apps Script backend)
+ * EyeStudio Loadout API (Apps Script backend)
  * Front end: GitHub Pages. Data: a copy of eqtrackerbuildv3-3.
  * Run setup() once from the editor, then deploy as a web app:
  *   Execute as: Me    Who has access: Anyone
@@ -178,11 +178,11 @@ function requestCode(email) {
   cache.remove('tries:' + email);
   sendMail({
     to: email,
-    subject: 'Your Equipment Tracker code: ' + code,
+    subject: 'Your Loadout code: ' + code,
     htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;color:#111">Hi ' + p.name +
       ',<br><br>Your sign in code is<br><div style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:12px 0">' + code +
-      '</div>It works for 10 minutes. If you did not ask for it, you can ignore this email.<br><br>EyeStudio Equipment Tracker</div>',
-    name: 'EyeStudio Equipment Tracker'
+      '</div>It works for 10 minutes. If you did not ask for it, you can ignore this email.<br><br>EyeStudio Loadout</div>',
+    name: 'EyeStudio Loadout'
   });
   return { ok: true, email: email };
 }
@@ -208,7 +208,7 @@ function verifyCode(email, code) {
 function doGet(e) {
   var a = e && e.parameter && e.parameter.a;
   if (a === 'snooze') return snoozeFromEmail(e.parameter.s, e.parameter.sig);
-  return json({ ok: true, app: 'EyeStudio Equipment Tracker API' });
+  return json({ ok: true, app: 'EyeStudio Loadout API' });
 }
 
 function doPost(e) {
@@ -268,6 +268,7 @@ var ACTIONS = {
   addItem: addItem,
   updateItems: updateItems,
   markDuplicates: markDuplicates,
+  combineItems: combineItems,
   dupDismiss: dupDismiss,
   snooze: function (me, b) { var t = table('Sessions'); var s = findSession(t, b.sessionId); setCell(t, s, 'SnoozeUntil', new Date(Date.now() + 864e5)); return {}; }
 };
@@ -452,6 +453,41 @@ function markDuplicates(me, b) {
     if (r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
   });
   return { removed: drop };
+}
+
+/** Several codes that live together in one box become one item: the kept code gets the new name and a new sticker, the rest are hidden. */
+function combineItems(me, b) {
+  adminOnly(me);
+  var items = table('Items', true), keep = norm(b.keep), drop = (b.drop || []).map(norm).filter(function (k) { return k && k !== keep; });
+  var name = String(b.name || '').trim();
+  if (!keep || !drop.length) return { ok: false, error: 'Pick at least two items to combine.' };
+  if (!name) return { ok: false, error: 'Give the combined item a name.' };
+  var all = [keep].concat(drop), rows = items.rows.filter(function (r) { return all.indexOf(norm(r.ItemID)) > -1; });
+  var out = rows.filter(function (r) { return r.Status === 'Out'; })[0];
+  if (out) return { ok: false, error: norm(out.ItemID) + ' is out on a shoot. Combine after the gear is checked back.' };
+  rows.forEach(function (r) {
+    var k = norm(r.ItemID);
+    if (k === keep) {
+      setCell(items, r, 'Name', name);
+      setCell(items, r, 'Notes', ('Combines ' + drop.join(', ') + (r.Notes ? '. ' + r.Notes : '')).slice(0, 400));
+      setCell(items, r, 'Reprint', true);
+      if (r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
+    } else {
+      setCell(items, r, 'Condition', 'Duplicate');
+      setCell(items, r, 'Notes', 'Combined into ' + keep);
+      if (r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
+    }
+  });
+  // kits that listed the old codes now list the kept one
+  try {
+    var kt = kitTable();
+    kt.rows.forEach(function (r) {
+      var ids = String(r.Items || '').split(',').map(norm).filter(String), changed = false;
+      ids = ids.map(function (x) { if (drop.indexOf(x) > -1) { changed = true; return keep; } return x; }).filter(function (x, i, a) { return a.indexOf(x) === i; });
+      if (changed) setCell(kt, r, 'Items', ids.join(','));
+    });
+  } catch (e) { console.error(e); }
+  return { keep: keep, removed: drop };
 }
 
 function dupOkList() { try { return JSON.parse(P().getProperty('DUP_OK') || '[]'); } catch (e) { return []; } }
@@ -733,7 +769,7 @@ function sendLateItems(st, s, scans, me) {
   setCell(st, s, 'UpdateSentAt', new Date());
   try {
     var e = packedEmailHtml(s, itemMap(table('Items')), { packed: late, typed: sum.typed }, me, null, 'ADDED AFTER PACKING');
-    sendMail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Added after packing · ' + s.ShootName + ' · ' + e.count + (e.count === 1 ? ' item' : ' items'), htmlBody: e.html, name: 'EyeStudio Equipment Tracker' });
+    sendMail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Added after packing · ' + s.ShootName + ' · ' + e.count + (e.count === 1 ? ' item' : ' items'), htmlBody: e.html, name: 'EyeStudio Loadout' });
   } catch (x) { console.error(x); }
 }
 
@@ -807,7 +843,7 @@ function sendReport(s, items, scans) {
   var file = DriveApp.getFolderById(prop('REPORTS_FOLDER')).createFile(pdf);
   var subject = (missing.length ? missing.length + ' missing · ' : 'All back · ') + s.ShootName;
   sendMail({
-    to: ADMIN_EMAIL, cc: teamCc(s), subject: subject, htmlBody: html, attachments: [pdf], name: 'EyeStudio Equipment Tracker'
+    to: ADMIN_EMAIL, cc: teamCc(s), subject: subject, htmlBody: html, attachments: [pdf], name: 'EyeStudio Loadout'
   });
   return file.getUrl();
 }
@@ -816,7 +852,7 @@ function notifyFound(it, me) {
   sendMail({
     to: ADMIN_EMAIL, subject: 'Found: ' + norm(it.ItemID) + ' ' + it.Name,
     htmlBody: '<div style="font-family:Arial,sans-serif">' + esc(nameOf(me.email)) + ' just scanned <b>' + esc(norm(it.ItemID) + ' ' + it.Name) + '</b>, which was marked missing. It is now back in.</div>',
-    name: 'EyeStudio Equipment Tracker'
+    name: 'EyeStudio Loadout'
   });
 }
 
@@ -845,10 +881,10 @@ function hourly() {
     if (count <= 0 && s.Phase === 'Packing') return;
     var link = (prop('API_URL') || ScriptApp.getService().getUrl()) + '?a=snooze&s=' + encodeURIComponent(s.SessionID) + '&sig=' + sign('snooze' + s.SessionID);
     sendMail({
-      to: ADMIN_EMAIL, cc: teamCc(s), name: 'EyeStudio Equipment Tracker',
+      to: ADMIN_EMAIL, cc: teamCc(s), name: 'EyeStudio Loadout',
       subject: 'Not checked back yet · ' + s.ShootName,
       htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px">' + count + ' items from <b>' + esc(s.ShootName) + '</b> are still out.<br><br>' +
-        'Open the Equipment Tracker and check the gear back.<br><br>Still shooting? <a href="' + link + '">Remind me tomorrow instead</a>.</div>'
+        'Open Loadout and check the gear back.<br><br>Still shooting? <a href="' + link + '">Remind me tomorrow instead</a>.</div>'
     });
     setCell(st, s, 'ReminderSent', new Date());
   });
@@ -1044,8 +1080,8 @@ function packedEmailHtml(s, m, sum, me, T, eyebrow) {
     liteRows(T, m, typed, function (k) { return { color: T.yellow, note: esc(sum.packed[k].typed), who: nameOf(sum.packed[k].by) }; });
   inner += liteSection(T, late ? 'Added' : 'What went out', null, n, 'Tap a type to see its items.') +
     liteGrouped(T, m, codes, function (k) { return { who: packerList.length > 1 ? nameOf(sum.packed[k].by) : '' }; }, true);
-  if (!late) inner += '<div style="' + LF + 'font-size:14px;line-height:1.6;color:' + T.muted + ';margin:26px 0 0">After the shoot, open the Equipment Tracker and tap Check gear back. If it is not checked back within a day, a reminder goes out.</div>';
-  inner += liteFoot(T, 'EyeStudio Equipment Tracker · Shoot ' + esc(s.SessionID));
+  if (!late) inner += '<div style="' + LF + 'font-size:14px;line-height:1.6;color:' + T.muted + ';margin:26px 0 0">After the shoot, open Loadout and tap Check gear back. If it is not checked back within a day, a reminder goes out.</div>';
+  inner += liteFoot(T, 'EyeStudio Loadout · Shoot ' + esc(s.SessionID));
   return { html: liteShell(T, inner, n + items + ' packed by ' + packers + (typed.length ? '. ' + typed.length + ' typed in by hand.' : '')), count: n };
 }
 
@@ -1081,13 +1117,13 @@ function reportHtml(s, m, sum, T, forPdf) {
     inner += liteSection(T, 'What came back', null, back.length, 'Everything packed for this shoot that was checked back' + (checkers.length === 1 ? ' by ' + esc(nameOf(checkers[0])) : '') + '.' + (forPdf ? '' : ' Tap a type to see its items.')) +
       liteGrouped(T, m, back, function (k) { return { color: sum.damaged[k] ? T.red : '', note: sum.damaged[k] ? 'Damaged' : '', noteColor: T.red, who: checkers.length > 1 ? nameOf(sum.back[k].by) : '' }; }, !forPdf);
   }
-  inner += liteFoot(T, 'EyeStudio Equipment Tracker · Shoot ' + esc(s.SessionID));
+  inner += liteFoot(T, 'EyeStudio Loadout · Shoot ' + esc(s.SessionID));
   return liteShell(T, inner, (missing.length ? items(missing.length) + ' missing' : 'All back') + '. ' + back.length + ' of ' + packed.length + ' back' + (dmg.length ? ', ' + dmg.length + ' damaged' : '') + '.');
 }
 
 function sendPackedEmail(s, items, scans, me) {
   var e = packedEmailHtml(s, itemMap(items), sessionSummary(s, scans), me);
-  sendMail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Gear out · ' + s.ShootName + ' · ' + e.count + ' items', htmlBody: e.html, name: 'EyeStudio Equipment Tracker' });
+  sendMail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Gear out · ' + s.ShootName + ' · ' + e.count + ' items', htmlBody: e.html, name: 'EyeStudio Loadout' });
 }
 
 /* ------------------------------------------------------- weekly equipment check */
@@ -1402,12 +1438,12 @@ function sendCheckPlanned(c, me, was) {
   var meta = esc(namesOf(ppl)) + (ppl.length > 1 ? ' are' : ' is') + ' doing this week’s equipment check.' +
     (moved ? '<br>Moved from ' + esc(dayLabel(new Date(was.date + 'T00:00:00'))) + '.' : (was ? '<br>The people doing it changed.' : ''));
   var inner = mailHead(T, today ? 'EQUIPMENT CHECK · TODAY' : 'EQUIPMENT CHECK', T.violet, d, meta) +
-    checkNote(T, '<b style="color:' + T.text + '">How it works</b><br>Open the Equipment Tracker and tap <b style="color:' + T.text + '">Start check</b> on the Check tab. ' +
+    checkNote(T, '<b style="color:' + T.text + '">How it works</b><br>Open Loadout and tap <b style="color:' + T.text + '">Start Check</b> on the Check tab. ' +
       'Scan every item. Two phones can scan at the same time. Gear that is out on a shoot is counted already.<br><br>' +
       '<b style="color:' + T.text + '">When you are done</b><br>Tap Finish, then Download report. Reply all to this email with the PDF attached.') +
-    checkFoot(T, 'Planned by ' + esc(nameOf(me.email)) + ' · EyeStudio Equipment Tracker');
+    checkFoot(T, 'Planned by ' + esc(nameOf(me.email)) + ' · EyeStudio Loadout');
   var subject = (was ? 'Changed: ' : '') + 'Equipment check · ' + (today ? 'Today' : d) + ' · ' + namesOf(ppl);
-  var mail = { to: checkPeopleTo(c), subject: subject, htmlBody: mailShell(T, inner, namesOf(ppl) + ' on the equipment check, ' + d + '.'), name: 'EyeStudio Equipment Tracker', replyTo: ADMIN_EMAIL };
+  var mail = { to: checkPeopleTo(c), subject: subject, htmlBody: mailShell(T, inner, namesOf(ppl) + ' on the equipment check, ' + d + '.'), name: 'EyeStudio Loadout', replyTo: ADMIN_EMAIL };
   // the admin team is copied, so a reply all with the report reaches everyone
   var cc = testMode() ? [] : checkTo().filter(function (e) { return ppl.indexOf(e) === -1; });
   if (cc.length) mail.cc = cc.join(',');
@@ -1415,29 +1451,29 @@ function sendCheckPlanned(c, me, was) {
 }
 function sendCheckCancelled(c, me) {
   var T = MAIL_DARK, inner = mailHead(T, 'EQUIPMENT CHECK · CANCELLED', T.muted, dayLabel(c.Date), 'The check planned for ' + esc(dayLabel(c.Date)) + ' is off. You will get a new email when the next one is planned.') +
-    checkFoot(T, 'Cancelled by ' + esc(nameOf(me.email)) + ' · EyeStudio Equipment Tracker');
-  sendMail({ to: checkPeopleTo(c), subject: 'Cancelled: equipment check · ' + dayLabel(c.Date), htmlBody: mailShell(T, inner), name: 'EyeStudio Equipment Tracker' });
+    checkFoot(T, 'Cancelled by ' + esc(nameOf(me.email)) + ' · EyeStudio Loadout');
+  sendMail({ to: checkPeopleTo(c), subject: 'Cancelled: equipment check · ' + dayLabel(c.Date), htmlBody: mailShell(T, inner), name: 'EyeStudio Loadout' });
 }
 function sendCheckToday(c) {
   var T = MAIL_DARK, ppl = emailsOf(c.People);
   var inner = mailHead(T, 'TODAY', T.violet, 'Equipment check', esc(namesOf(ppl)) + ', the equipment check is today.') +
-    checkNote(T, 'Open the Equipment Tracker and tap <b style="color:' + T.text + '">Start check</b> on the Check tab.') + checkFoot(T, 'EyeStudio Equipment Tracker');
-  sendMail({ to: checkPeopleTo(c), subject: 'Today: equipment check · ' + namesOf(ppl), htmlBody: mailShell(T, inner, 'The equipment check is today.'), name: 'EyeStudio Equipment Tracker' });
+    checkNote(T, 'Open Loadout and tap <b style="color:' + T.text + '">Start Check</b> on the Check tab.') + checkFoot(T, 'EyeStudio Loadout');
+  sendMail({ to: checkPeopleTo(c), subject: 'Today: equipment check · ' + namesOf(ppl), htmlBody: mailShell(T, inner, 'The equipment check is today.'), name: 'EyeStudio Loadout' });
 }
 function sendCheckReminder(c) {
   var T = MAIL_DARK, p = checkProgress(c), started = p.seen > 0;
   var inner = mailHead(T, 'NOT FINISHED YET', T.yellow, 'Equipment check', esc(dayLabel(c.Date)) + ' · ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
     (started ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started yet.')) +
-    checkNote(T, 'Open the Equipment Tracker and tap <b style="color:' + T.text + '">' + (started ? 'Continue check' : 'Start check') + '</b>. Everything scanned so far is saved.') + checkFoot(T, 'EyeStudio Equipment Tracker');
-  sendMail({ to: checkPeopleTo(c), subject: 'Not finished yet · equipment check · ' + (started ? p.left + ' to go' : 'not started'), htmlBody: mailShell(T, inner, started ? p.left + ' items still to check.' : 'The check has not started yet.'), name: 'EyeStudio Equipment Tracker' });
+    checkNote(T, 'Open Loadout and tap <b style="color:' + T.text + '">' + (started ? 'Continue Check' : 'Start Check') + '</b>. Everything scanned so far is saved.') + checkFoot(T, 'EyeStudio Loadout');
+  sendMail({ to: checkPeopleTo(c), subject: 'Not finished yet · equipment check · ' + (started ? p.left + ' to go' : 'not started'), htmlBody: mailShell(T, inner, started ? p.left + ' items still to check.' : 'The check has not started yet.'), name: 'EyeStudio Loadout' });
 }
 
 function sendCheckStuck(c) {
   var T = MAIL_DARK, p = checkProgress(c);
   var inner = mailHead(T, 'CHECK NOT FINISHED', T.red, 'Equipment check', esc(dayLabel(c.Date)) + ' \u00b7 ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
     (p.seen ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started.') + ' Reminders to them have stopped.') +
-    checkNote(T, 'Finish it, move it to another day, or cancel it from the Check tab.') + checkFoot(T, 'EyeStudio Equipment Tracker');
-  sendMail({ to: ADMIN_EMAIL, subject: 'Equipment check from ' + dayLabel(c.Date) + ' is not finished', htmlBody: mailShell(T, inner, 'The check is three days late.'), name: 'EyeStudio Equipment Tracker' });
+    checkNote(T, 'Finish it, move it to another day, or cancel it from the Check tab.') + checkFoot(T, 'EyeStudio Loadout');
+  sendMail({ to: ADMIN_EMAIL, subject: 'Equipment check from ' + dayLabel(c.Date) + ' is not finished', htmlBody: mailShell(T, inner, 'The check is three days late.'), name: 'EyeStudio Loadout' });
 }
 
 /** Hourly: morning email on the day (if it was planned on an earlier day), and a reminder from 6 pm each day until it is finished. */
@@ -1535,7 +1571,7 @@ function checkReportHtml(c, m, d, n, T, full) {
     }, function (k, i) { return headAt[i] || ''; });
   }
   inner += probHtml;
-  inner += checkFoot(T, 'EyeStudio Equipment Tracker · Check ' + esc(c.CheckID));
+  inner += checkFoot(T, 'EyeStudio Loadout · Check ' + esc(c.CheckID));
   return mailShell(T, inner, (bad ? bad + ' not found' : 'All accounted for') + '. ' + n.seen + ' checked, ' + n.onShoot + ' on shoots' + (problems.length ? ', ' + problems.length + ' with problems' : '') + '.');
 }
 function shootLines(T, m, d) {
@@ -1621,7 +1657,7 @@ function checkReportSimple(c, m, d, n, T) {
         });
     });
   }
-  h += '<div style="' + F + 'color:' + T.muted + ';font-size:11px;margin:30px 0 0">EyeStudio Equipment Tracker · Check ' + esc(c.CheckID) + '</div>';
+  h += '<div style="' + F + 'color:' + T.muted + ';font-size:11px;margin:30px 0 0">EyeStudio Loadout · Check ' + esc(c.CheckID) + '</div>';
   return '<div style="background:' + T.bg + ';padding:8px 4px;color:' + T.text + '">' + h + '</div>';
 }
 
