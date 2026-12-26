@@ -1700,10 +1700,89 @@ function checkReportSimple(c, m, d, n, T) {
   return '<div style="background:' + T.bg + ';padding:8px 4px;color:' + T.text + '">' + h + '</div>';
 }
 
+/** The check report PDF in the 13 Dec look: violet codes, grey names, the answer first, problems near the top, then every item. Rows never split across pages. */
+var REPORT_LOOK = { text: '#444444', name: '#9A9A9A', title: '#9A9A9A', muted: '#666666', line: '#3A3A3A', violet: '#6A5AB0', red: '#A8344F', yellow: '#A38B1E', green: '#2E8A57', dark: '#444444' };
+function checkReportClassic(c, m, d, n) {
+  var L = REPORT_LOOK, F = 'font-family:Helvetica,Arial,sans-serif;';
+  var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
+  var seenK = Object.keys(d.seen).sort(num);
+  var problems = seenK.filter(function (k) { return d.seen[k].problem; });
+  var typed = seenK.filter(function (k) { return d.seen[k].typed; });
+  var found = Object.keys(d.found).sort(num);
+  var backin = Object.keys(d.backin || {}).sort(num);
+  var checkers = seenK.map(function (k) { return d.seen[k].by; }).filter(function (e, i, a) { return e && a.indexOf(e) === i; });
+  var who = checkers.length ? checkers : emailsOf(c.People);
+  var done = Utilities.formatDate(c.DoneAt instanceof Date ? c.DoneAt : new Date(), 'Asia/Dubai', 'HH:mm');
+  var bad = n.notFound + n.stillMissing;
+  var keep = 'page-break-inside:avoid;break-inside:avoid;';
+  function head(label, color, count) {
+    return '<div style="' + F + 'page-break-after:avoid;break-after:avoid;margin:30px 0 6px 4px;font-size:11px;font-weight:bold;letter-spacing:.12em;color:' + color + '">' + esc(label.toUpperCase()) + (count !== undefined ? ' · ' + count : '') + '</div>';
+  }
+  function sub(label, count) {
+    return '<div style="' + F + 'page-break-after:avoid;break-after:avoid;margin:18px 0 4px 16px;font-size:11px;font-weight:bold;letter-spacing:.12em;color:' + L.dark + '">' + esc(label.toUpperCase()) + ' · ' + count + '</div>';
+  }
+  // one row is its own small table so the PDF never cuts it in half
+  function row(k, l, last) {
+    return '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="' + keep + 'border-collapse:collapse;' + F + (last ? '' : 'border-bottom:1px solid ' + L.line + ';') + '"><tr>' +
+      '<td valign="top" style="padding:10px 8px 10px 16px;width:58px;white-space:nowrap;font-size:13px;font-weight:bold;color:' + l.color + '">' + esc(k) + '</td>' +
+      '<td valign="top" style="padding:10px 8px;font-size:14px;line-height:1.45;color:' + L.name + '">' + esc((m[k] || {}).Name || 'Unknown item') +
+      (l.note ? '<div style="font-size:12px;margin-top:2px;color:' + (l.noteColor || L.muted) + '">' + l.note + '</div>' : '') + '</td>' +
+      '<td valign="top" align="right" style="padding:10px 16px 10px 8px;white-space:nowrap;font-size:12px;color:' + (l.whoColor || L.text) + '">' + esc(l.who || '') + '</td></tr></table>';
+  }
+  function rows(list, fn) { return list.map(function (k, i) { return row(k, fn(k) || {}, i === list.length - 1); }).join(''); }
+  function tile(v, label, color) { return '<td width="25%" align="center" style="padding:14px 2px"><div style="' + F + 'font-size:24px;font-weight:bold;color:' + color + '">' + v + '</div><div style="' + F + 'font-size:12px;margin-top:6px;color:' + L.muted + '">' + label + '</div></td>'; }
+
+  var h = '<div style="' + F + 'font-size:11px;font-weight:bold;letter-spacing:.12em;color:' + (bad ? L.red : L.violet) + '">EQUIPMENT CHECK · ' + (bad ? bad + ' NOT FOUND' : 'ALL ACCOUNTED FOR') + '</div>' +
+    '<div style="' + F + 'font-size:28px;font-weight:bold;margin:8px 0 10px;color:' + L.title + '">' + esc(dayLabel(c.Date)) + '</div>' +
+    '<div style="' + F + 'font-size:14px;line-height:1.7;color:' + L.text + ';margin:0 0 22px">Checked by ' + esc(namesOf(who)) + ' · finished ' + done + '<br>' + (n.seen + n.onShoot) + ' of ' + n.total + ' items accounted for' +
+    (n.auto ? '<br>' + n.auto + ' had not moved since the last check, so they were counted on their own' : '') + '</div>';
+  h += '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="' + keep + '"><tr>' +
+    tile(n.seen, 'checked', L.violet) + tile(n.onShoot, 'on shoots', L.name) + tile(bad, 'not found', bad ? L.red : L.dark) + tile(problems.length, 'problems', problems.length ? L.red : L.dark) + '</tr></table>';
+  if (typed.length) h += '<div style="' + F + keep + 'margin:20px 16px 0;font-size:14px;line-height:1.5;color:' + L.yellow + '"><b>' + typed.length + ' typed in by hand, not scanned:</b> ' + typed.map(esc).join(', ') + '</div>';
+
+  if (d.newMissing.length) h += head('Not found', L.red, d.newMissing.length) +
+    rows(d.newMissing.slice().sort(num), function (k) { return { color: L.red, who: sinceLabel(m[k]), whoColor: L.red }; });
+  if (d.stillMissing.length) h += head('Still missing from before', L.red, d.stillMissing.length) +
+    rows(d.stillMissing.slice().sort(num), function (k) { var nm = d.shootName[String((m[k] || {}).Session)]; return { color: L.red, who: sinceLabel(m[k]), note: nm ? 'Last on ' + esc(nm) : '' }; });
+  if (problems.length) h += head('Problems', L.red, problems.length) +
+    rows(problems, function (k) {
+      var again = d.prevSeen[k] && d.prevSeen[k].problem;
+      return { color: L.red, who: first_(nameOf(d.seen[k].by)), note: problemHtml(L, String(d.seen[k].problem)) + (again ? ' · also on ' + esc(dayLabel(d.prev.Date)) : ''), noteColor: L.red };
+    });
+  if (found.length) h += head('Found again', L.green, found.length) +
+    rows(found, function (k) { return { color: L.green, who: first_(nameOf(d.seen[k].by)), note: 'Was missing, now back in', noteColor: L.green }; });
+  if (backin.length) h += head('Back early', L.yellow, backin.length) +
+    rows(backin, function (k) { return { color: L.yellow, who: first_(nameOf(d.seen[k].by)), note: 'Was on ' + esc(d.shootName[d.backin[k]] || 'a shoot') + '. Now checked back in', noteColor: L.yellow }; });
+
+  // every item, by type
+  var allK = seenK.concat(d.onShoot, d.newMissing, d.stillMissing, d.oos).filter(function (k, i, a) { return a.indexOf(k) === i; });
+  var groups = {};
+  allK.forEach(function (k) { var cat = (m[k] && m[k].Category) || 'Miscellaneous'; if (CAT_ORDER.indexOf(cat) === -1) cat = 'Miscellaneous'; (groups[cat] = groups[cat] || []).push(k); });
+  h += head('Every item', L.dark, allK.length);
+  CAT_ORDER.forEach(function (cat) {
+    var list = groups[cat]; if (!list) return;
+    list.sort(num);
+    h += sub(CAT_NAMES[cat] || cat, list.length) + rows(list, function (k) {
+      var s = d.seen[k], it = m[k] || {}, sid = String(it.Session);
+      if (s) {
+        var note = s.problem ? problemHtml(L, String(s.problem)) : d.found[k] ? 'Found again' : s.typed ? 'Typed in' + (/^typed in$/i.test(s.typed) ? '' : ' · ' + esc(s.typed)) : '';
+        var nc = s.problem ? L.red : d.found[k] ? L.green : L.yellow;
+        if (s.auto && !s.problem) return { color: L.violet, who: '✓ Not moved', whoColor: L.name };
+        return { color: s.problem ? L.red : L.violet, who: '✓ ' + first_(nameOf(s.by)), whoColor: L.violet, note: note, noteColor: nc };
+      }
+      if (d.onShoot.indexOf(k) > -1) return { color: L.dark, who: 'On a shoot', note: esc(d.shootName[sid] || '') + (d.shootLate[sid] ? ' · overdue' : ''), noteColor: d.shootLate[sid] ? L.red : L.muted };
+      if (d.oos.indexOf(k) > -1) return { color: L.name, who: 'Out of service', note: 'Not scanned' };
+      return { color: L.red, who: 'Not found', whoColor: L.red, note: d.stillMissing.indexOf(k) > -1 ? 'Missing from before' : '', noteColor: L.red };
+    });
+  });
+  h += '<div style="' + F + 'color:' + L.muted + ';font-size:11px;margin:30px 0 0 4px">EyeStudio Loadout · Check ' + esc(c.CheckID) + '</div>';
+  return '<html><head><style>@page{margin:18mm 16mm}body{margin:0}</style></head><body><div style="max-width:620px;margin:0 auto">' + h + '</div></body></html>';
+}
+
 /** The report is a PDF the people download in the app and send by replying to the check email. Nothing is emailed here. */
 function makeCheckReport(c, items, d, n) {
   var m = itemMap(items), T = MAIL_LIGHT;
-  var pdf = Utilities.newBlob(checkReportSimple(c, m, d, n, T), 'text/html', 'check.html').getAs('application/pdf')
+  var pdf = Utilities.newBlob(checkReportClassic(c, m, d, n), 'text/html', 'check.html').getAs('application/pdf')
     .setName('Equipment check ' + dateOnly(c.Date) + '.pdf');
   return DriveApp.getFolderById(prop('REPORTS_FOLDER')).createFile(pdf).getUrl();
 }
