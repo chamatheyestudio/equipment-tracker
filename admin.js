@@ -298,7 +298,7 @@
   function eqList() {
     var f = S.f, q = S.q.toLowerCase();
     var list = S.d.items.filter(function (i) {
-      if (f.tag === 'active' && gone(i)) return false;
+      if (f.tag === 'active' && i.cond === 'Duplicate') return false; // All shows retired gear too, struck through
       if (f.tag !== 'active' && f.tag !== 'all' && i.cond !== f.tag) return false;
       if (f.cat && i.cat !== f.cat) return false;
       if (f.status && (i.status !== f.status || gone(i))) return false;
@@ -316,7 +316,7 @@
   function pageEquipment() {
     var list = eqList(), all = S.d.items;
     var n = { active: 0, all: all.length };
-    all.forEach(function (i) { if (!gone(i)) n.active++; n[i.cond] = (n[i.cond] || 0) + 1; });
+    all.forEach(function (i) { if (i.cond !== 'Duplicate') n.active++; n[i.cond] = (n[i.cond] || 0) + 1; });
     var segs = [['active', 'All', n.active]].concat(TAGS.map(function (t) { return [t.k, t.l, n[t.k] || 0]; }));
     if (n['Out of service']) segs.push(['Out of service', 'Out of service (old tag)', n['Out of service']]);
     if (n.Duplicate) segs.push(['Duplicate', 'Removed codes', n.Duplicate]);
@@ -331,7 +331,7 @@
         '<td><span class="code">' + esc(i.id) + '</span></td><td class="name">' + esc(i.name) + (i.reprint && !gone(i) ? ' <span class="chip y" style="margin-left:6px">Needs sticker</span>' : '') + (i.cond === 'Duplicate' ? ' <span class="faint small">' + esc(i.notes) + '</span>' : '') + (i.contents ? '<div class="inside">' + esc(i.contents) + '</div>' : '') + '</td>' +
         '<td class="muted">' + esc(i.cat) + '</td><td>' + chip(t.l, t.c) + '</td><td>' + st + '</td></tr>';
     }).join('');
-    return '<div class="head"><div><h1>Equipment</h1><p>' + n.active + ' items in the list · next code ' + esc(S.d.nextCode) + '</p></div>' +
+    return '<div class="head"><div><h1>Equipment</h1><p>' + (n.active - (n.Retired || 0)) + ' items in use' + (n.Retired ? ' · ' + n.Retired + ' retired' : '') + ' · next code ' + esc(S.d.nextCode) + '</p></div>' +
       '<div class="acts"><button class="btn" data-act="cart">' + ic('qr', 16) + 'Print List' + (S.cart.length ? ' <span class="pill-n">' + S.cart.length + '</span>' : '') + '</button><button class="btn y" data-act="add">' + ic('plus', 16, 2.4) + 'Add Item</button></div></div>' +
       '<div class="toolbar"><div class="search">' + ic('search', 16) + '<input id="q" placeholder="Search code, name or brand" value="' + esc(S.q) + '"></div>' +
       '<select class="sel" data-f="cat"><option value="">All categories</option>' + cats.map(function (c) { return '<option' + (S.f.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
