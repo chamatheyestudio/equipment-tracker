@@ -1184,6 +1184,18 @@ function checkSummaries(ids, scans) {
       if (f && out[f[2]]) out[f[2]][f[1] === 'Found in' ? 'found' : 'backin'][norm(r.Item)] = String(r.Session);
     }
   });
+  // new gear that was never scanned before this check did not go missing, so it is not "found again"
+  Object.keys(out).forEach(function (id) {
+    var o = out[id];
+    Object.keys(o.found).forEach(function (k) {
+      var at = o.seen[k] ? new Date(o.seen[k].at).getTime() : Infinity;
+      var before = scans.rows.some(function (r) {
+        return norm(r.Item) === k && String(r.Session) !== id && ['SEEN', 'OUT', 'IN'].indexOf(String(r.Direction)) > -1 &&
+          !/^Found in the equipment check /.test(String(r.Note || '')) && new Date(r.Timestamp).getTime() < at;
+      });
+      if (!before) delete o.found[k];
+    });
+  });
   return out;
 }
 
