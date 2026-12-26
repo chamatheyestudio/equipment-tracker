@@ -495,7 +495,8 @@ function dupOkList() { try { return JSON.parse(P().getProperty('DUP_OK') || '[]'
 function dupDismiss(me, b) {
   adminOnly(me);
   var l = dupOkList(), k = String(b.key || '').toLowerCase();
-  if (k && l.indexOf(k) === -1) l.push(k);
+  if (b.undo) l = l.filter(function (x) { return x !== k; });
+  else if (k && l.indexOf(k) === -1) l.push(k);
   P().setProperty('DUP_OK', JSON.stringify(l));
   return { dupOk: l };
 }

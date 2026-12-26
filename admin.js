@@ -392,18 +392,34 @@
   function pageDuplicates() {
     var groups = dupGroups();
     var h = groups.map(function (g) {
-      var pick = S.dup[g.key] || {};
-      var keepId = Object.keys(pick).filter(function (k) { return pick[k] === 'keep'; })[0], drops = Object.keys(pick).filter(function (k) { return pick[k] === 'drop'; });
-      return '<section class="card dup"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h3>' + esc(g.items[0].name) + '</h3><span class="muted small">' + esc(g.items[0].cat) + ' · ' + g.items.length + ' codes</span></div>' +
-        g.items.map(function (i) {
-          var p = pick[i.id] || '';
-          return '<div class="dup-row"><span class="code">' + esc(i.id) + '</span><span class="muted small">' + (i.status === 'Out' ? 'Out on a shoot' : i.status === 'Missing' ? 'Missing' : 'In') + (i.cond !== 'OK' ? ' · ' + esc(i.cond) : '') + (i.lastSeen ? ' · scanned ' + ago(i.lastSeen) : '') + '</span>' +
-            '<button class="pick' + (p === 'keep' ? ' keep' : '') + '" data-dup="' + esc(g.key) + '" data-id="' + esc(i.id) + '" data-v="keep">Keep</button><button class="pick' + (p === 'drop' ? ' drop' : '') + '" data-dup="' + esc(g.key) + '" data-id="' + esc(i.id) + '" data-v="drop">Remove</button></div>';
-        }).join('') +
-        '<div class="foot"><button class="btn ghost" data-act="dup-ok" data-key="' + esc(g.key) + '">These Are Separate Items</button><button class="btn" data-act="combine-dup" data-key="' + esc(g.key) + '">' + ic('kit', 16) + 'Combine Into One</button><button class="btn' + (keepId && drops.length ? ' y' : '') + '" data-act="dup-merge" data-key="' + esc(g.key) + '"' + (keepId && drops.length ? '' : ' disabled') + '>Remove ' + (drops.length || '') + ' ' + (drops.length === 1 ? 'Code' : 'Codes') + '</button></div></section>';
+      var codes = g.items.map(function (i) {
+        var st = i.status === 'Out' ? 'out' : i.status === 'Missing' ? 'miss' : 'in';
+        var tip = i.id + ' · ' + (st === 'out' ? 'Out on a shoot' : st === 'miss' ? 'Missing' : 'In the office') + (i.cond !== 'OK' ? ' · ' + tagOf(i.cond).l : '') + (i.lastSeen ? ' · scanned ' + ago(i.lastSeen) : '');
+        return '<span class="dcode ' + st + '" title="' + esc(tip) + '"><i></i>' + esc(i.id) + '</span>';
+      }).join('');
+      return '<section class="card dup"><div class="dup-h"><h3>' + esc(g.items[0].name) + '</h3><span class="muted small">' + esc(g.items[0].cat) + '</span></div>' +
+        '<div class="dcodes">' + codes + '</div>' +
+        '<div class="dup-opts"><button class="btn" data-act="dup-ok" data-key="' + esc(g.key) + '">Separate Items</button><button class="btn" data-act="combine-dup" data-key="' + esc(g.key) + '">One Box</button><button class="btn" data-act="remove-dup" data-key="' + esc(g.key) + '">Listed by Mistake</button></div></section>';
     }).join('');
-    return '<div class="head"><div><h1>Duplicates</h1><p>Items with the same name. Keep one code and remove the rest, combine them into one item if they live in one box, or mark them as separate items.</p></div></div>' +
+    return '<div class="head"><div><h1>Duplicates</h1><p>' + plural(groups.length, 'group') + ' of items that share a name</p></div>' +
+      '<div class="legend"><span class="dcode in"><i></i>In</span><span class="dcode out"><i></i>Out</span><span class="dcode miss"><i></i>Missing</span></div></div>' +
       (h ? '<div class="dups">' + h + '</div>' : '<div class="card empty">No possible duplicates left.</div>');
+  }
+
+  /* Listed by mistake: pick the code on the sticker, the others are removed. */
+  function removeModal(key) {
+    var g = dupGroups().filter(function (z) { return z.key === key; })[0]; if (!g) return;
+    S.rm = { key: key, ids: g.items.map(function (i) { return i.id; }), keep: (g.items.filter(function (i) { return i.lastSeen; }).sort(function (a, b) { return String(b.lastSeen).localeCompare(String(a.lastSeen)); })[0] || g.items[0]).id };
+    drawRemove();
+  }
+  function drawRemove() {
+    var f = S.rm, n = f.ids.length - 1;
+    $('#modal').innerHTML = '<div class="modal-bg" data-act="nudge"><div class="modal wide" role="dialog" aria-label="Remove extra codes"><h2>Keep One Code</h2><p class="lead">Pick the code that is on the sticker. The other ' + (n === 1 ? 'code is' : n + ' codes are') + ' removed from the list.</p>' +
+      '<div class="keep-list">' + f.ids.map(function (id) {
+        var i = item(id), on = f.keep === id;
+        return '<button class="keep-opt' + (on ? ' on' : '') + '" data-act="rm-keep" data-id="' + esc(id) + '"><span class="code">' + esc(id) + '</span><span class="grow">' + esc(i.name) + (i.lastSeen ? ' <span class="faint small">· scanned ' + ago(i.lastSeen) + '</span>' : '') + '</span><span class="small">' + (on ? 'Keep' : 'Remove') + '</span></button>';
+      }).join('') + '</div>' +
+      '<p class="err" id="r-err" hidden></p><div class="foot" style="margin-top:18px"><button class="btn ghost" data-act="modal-close">Go Back</button><button class="btn y" data-act="rm-save">Keep ' + esc(f.keep) + ', Remove ' + n + '</button></div></div></div>';
   }
 
   /* --------------------------------------------------------- add item */
@@ -525,13 +541,6 @@
       else S.sel[pk.dataset.pick] = !S.sel[pk.dataset.pick];
       return render();
     }
-    var dp = t.closest('[data-dup]');
-    if (dp) {
-      var key = dp.dataset.dup, p = S.dup[key] = S.dup[key] || {}, v = dp.dataset.v, id = dp.dataset.id;
-      if (v === 'keep') { Object.keys(p).forEach(function (k) { if (p[k] === 'keep') p[k] = 'drop'; }); p[id] = 'keep'; dupGroups().filter(function (x) { return x.key === key; })[0].items.forEach(function (i) { if (!p[i.id]) p[i.id] = 'drop'; }); }
-      else p[id] = p[id] === 'drop' ? '' : 'drop';
-      return render();
-    }
     var pt = t.closest('[data-pickt]');
     if (pt) { S.pickT = pt.dataset.pickt; document.querySelectorAll('[data-pickt]').forEach(function (b) { b.classList.toggle('on', b === pt); }); $('#f-tagd').textContent = tagOf(S.pickT).d || ''; return; }
     var st = t.closest('[data-settag]');
@@ -607,6 +616,14 @@
         return load(true);
       }).catch(function (err) { a.disabled = false; a.textContent = 'Add Item'; er.hidden = false; er.textContent = err.message; });
     }
+    if (x === 'remove-dup') return removeModal(a.dataset.key);
+    if (x === 'rm-keep') { S.rm.keep = a.dataset.id; return drawRemove(); }
+    if (x === 'rm-save') {
+      var rf = S.rm, rdrop = rf.ids.filter(function (i) { return i !== rf.keep; });
+      a.disabled = true; a.textContent = 'Removing…';
+      return act('markDuplicates', { keep: rf.keep, drop: rdrop }, function () { $('#modal').innerHTML = ''; toast('Kept ' + rf.keep, plural(rdrop.length, 'code') + ' removed'); })
+        .catch(function (err) { a.disabled = false; a.textContent = 'Keep ' + rf.keep + ', Remove ' + rdrop.length; var re = $('#r-err'); if (re) { re.hidden = false; re.textContent = err.message; } });
+    }
     if (x === 'combine-dup') { var gg = dupGroups().filter(function (z) { return z.key === a.dataset.key; })[0]; return combineModal(gg.items.map(function (i) { return i.id; })); }
     if (x === 'combine-sel') return combineModal(Object.keys(S.sel).filter(function (k) { return S.sel[k]; }));
     if (x === 'combine-keep') { S.combine.name = $('#c-name').value; S.combine.keep = a.dataset.id; return drawCombine(); }
@@ -618,12 +635,7 @@
       return act('combineItems', { keep: cf.keep, drop: drops, name: cf.name }, function () { $('#modal').innerHTML = ''; S.sel = {}; toast('Combined into ' + cf.keep, cf.name + ' · on the Needs sticker list', '', { label: 'Print QR', fn: function () { printLabels([cf.keep]); } }); })
         .catch(function (err) { a.disabled = false; a.textContent = 'Combine ' + cf.ids.length + ' Into One'; var ce = $('#c-err'); if (ce) { ce.hidden = false; ce.textContent = err.message; } });
     }
-    if (x === 'dup-ok') return act('dupDismiss', { key: a.dataset.key }, function () { toast('Kept as separate items'); });
-    if (x === 'dup-merge') {
-      var pp = S.dup[a.dataset.key] || {}, keep = Object.keys(pp).filter(function (k) { return pp[k] === 'keep'; })[0], drop = Object.keys(pp).filter(function (k) { return pp[k] === 'drop'; });
-      a.disabled = true;
-      return act('markDuplicates', { keep: keep, drop: drop }, function () { delete S.dup[a.dataset.key]; toast(plural(drop.length, 'code') + ' removed', 'Kept ' + keep); }).catch(function () { a.disabled = false; });
-    }
+    if (x === 'dup-ok') { var dk = a.dataset.key; return act('dupDismiss', { key: dk }, function () { toast('Kept as separate items', 'Gone from this list', '', { label: 'Undo', fn: function () { act('dupDismiss', { key: dk, undo: true }); } }); }); }
     if (x === 'send-code') {
       var em = $('#s-email').value.trim().toLowerCase();
       a.disabled = true; a.textContent = 'Sending…';
