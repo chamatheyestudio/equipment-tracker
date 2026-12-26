@@ -1714,7 +1714,7 @@ function checkReportSimple(c, m, d, n, T) {
 
 /** The check report PDF in the 13 Dec look: violet codes, grey names, the answer first, problems near the top, then every item. Rows never split across pages. */
 // Google's PDF maker prints colours much darker, so these are the app's own dark-theme colours, which come out like the 13 Dec report
-var REPORT_LOOK = { text: '#9A9DA8', name: '#F5F6FA', title: '#F5F6FA', soft: '#F5F6FA', muted: '#9A9DA8', line: '#262935', violet: '#9D8CFF', red: '#FF5C7A', yellow: '#FFD43B', green: '#3DDC84', dark: '#9A9DA8' };
+var REPORT_LOOK = { text: '#111111', name: '#111111', title: '#111111', soft: '#F5F6FA', muted: '#111111', line: '#262935', violet: '#9D8CFF', red: '#FF5C7A', yellow: '#FFD43B', green: '#3DDC84', dark: '#111111' };
 function checkReportClassic(c, m, d, n) {
   var L = REPORT_LOOK, F = 'font-family:Helvetica,Arial,sans-serif;';
   var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
@@ -1749,7 +1749,7 @@ function checkReportClassic(c, m, d, n) {
     '<div style="' + F + 'font-size:28px;font-weight:bold;margin:8px 0 10px;color:' + L.title + '">' + esc(dayLabel(c.Date)) + '</div>' +
     '<div style="' + F + 'font-size:14px;line-height:1.7;color:' + L.text + ';margin:0 0 22px">Checked by ' + esc(namesOf(who)) + ' · finished ' + done + '<br>' + (n.seen + n.onShoot) + ' of ' + n.total + ' items accounted for' + '</div>';
   h += '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="' + keep + '"><tr>' +
-    tile(n.seen, 'checked', L.violet) + tile(n.onShoot, 'on shoots', L.soft) + tile(bad, 'not found', bad ? L.red : L.dark) + tile(problems.length, 'problems', problems.length ? L.red : L.dark) + '</tr></table>';
+    tile(n.seen, 'checked', L.violet) + tile(n.onShoot, 'on shoots', L.dark) + tile(bad, 'not found', bad ? L.red : L.dark) + tile(problems.length, 'problems', problems.length ? L.red : L.dark) + '</tr></table>';
   if (typed.length) h += '<div style="' + F + keep + 'margin:20px 16px 0;font-size:14px;line-height:1.5;color:' + L.yellow + '"><b>' + typed.length + ' typed in by hand, not scanned:</b> ' + typed.map(esc).join(', ') + '</div>';
 
   if (d.newMissing.length) h += head('Not found', L.red, d.newMissing.length) +
