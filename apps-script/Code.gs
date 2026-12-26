@@ -1747,8 +1747,7 @@ function checkReportClassic(c, m, d, n) {
 
   var h = '<div style="' + F + 'font-size:11px;font-weight:bold;letter-spacing:.12em;color:' + (bad ? L.red : L.violet) + '">EQUIPMENT CHECK · ' + (bad ? bad + ' NOT FOUND' : 'ALL ACCOUNTED FOR') + '</div>' +
     '<div style="' + F + 'font-size:28px;font-weight:bold;margin:8px 0 10px;color:' + L.title + '">' + esc(dayLabel(c.Date)) + '</div>' +
-    '<div style="' + F + 'font-size:14px;line-height:1.7;color:' + L.text + ';margin:0 0 22px">Checked by ' + esc(namesOf(who)) + ' · finished ' + done + '<br>' + (n.seen + n.onShoot) + ' of ' + n.total + ' items accounted for' +
-    (n.auto ? '<br>' + n.auto + ' had not moved since the last check, so they were counted on their own' : '') + '</div>';
+    '<div style="' + F + 'font-size:14px;line-height:1.7;color:' + L.text + ';margin:0 0 22px">Checked by ' + esc(namesOf(who)) + ' · finished ' + done + '<br>' + (n.seen + n.onShoot) + ' of ' + n.total + ' items accounted for' + '</div>';
   h += '<table width="100%" cellpadding="0" cellspacing="0" border="0" style="' + keep + '"><tr>' +
     tile(n.seen, 'checked', L.violet) + tile(n.onShoot, 'on shoots', L.name) + tile(bad, 'not found', bad ? L.red : L.dark) + tile(problems.length, 'problems', problems.length ? L.red : L.dark) + '</tr></table>';
   if (typed.length) h += '<div style="' + F + keep + 'margin:20px 16px 0;font-size:14px;line-height:1.5;color:' + L.yellow + '"><b>' + typed.length + ' typed in by hand, not scanned:</b> ' + typed.map(esc).join(', ') + '</div>';
