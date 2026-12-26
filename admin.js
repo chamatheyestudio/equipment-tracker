@@ -329,7 +329,7 @@
       var st = gone(i) ? '' : i.status === 'Out' ? chip('Out', 'y') + (s ? ' <span class="muted small">' + esc(s.name) + '</span>' : '') : i.status === 'Missing' ? chip('Missing', 'red') : '<span class="muted small">In</span>';
       return '<tr data-item="' + esc(i.id) + '" class="' + (S.sel[i.id] ? 'sel ' : '') + (gone(i) ? 'gone' : '') + '"><td class="chk"><span class="cb' + (S.sel[i.id] ? ' on' : '') + '" data-pick="' + esc(i.id) + '">' + (S.sel[i.id] ? ic('check', 13, 3) : '') + '</span></td>' +
         '<td><span class="code">' + esc(i.id) + '</span></td><td class="name">' + esc(i.name) + (i.reprint && !gone(i) ? ' <span class="chip y" style="margin-left:6px">Needs sticker</span>' : '') + (i.cond === 'Duplicate' ? ' <span class="faint small">' + esc(i.notes) + '</span>' : '') + (i.contents ? '<div class="inside">' + esc(i.contents) + '</div>' : '') + '</td>' +
-        '<td class="muted">' + esc(i.cat) + '</td><td>' + (i.cond === 'OK' ? '<span class="faint small">In use</span>' : chip(t.l, t.c)) + '</td><td>' + st + '</td></tr>';
+        '<td class="muted">' + esc(i.cat) + '</td><td>' + chip(t.l, t.c) + '</td><td>' + st + '</td></tr>';
     }).join('');
     return '<div class="head"><div><h1>Equipment</h1><p>' + n.active + ' items in the list · next code ' + esc(S.d.nextCode) + '</p></div>' +
       '<div class="acts"><button class="btn" data-act="cart">' + ic('qr', 16) + 'Print List' + (S.cart.length ? ' <span class="pill-n">' + S.cart.length + '</span>' : '') + '</button><button class="btn y" data-act="add">' + ic('plus', 16, 2.4) + 'Add Item</button></div></div>' +
