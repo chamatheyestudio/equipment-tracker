@@ -240,7 +240,12 @@
     all.forEach(function (s) { n[s.phase] = (n[s.phase] || 0) + 1; });
     var list = all.filter(function (s) { return f === 'all' ? true : f === 'open' ? s.phase !== 'Closed' : s.phase === f; });
     var q = S.q.toLowerCase();
-    if (q) list = list.filter(function (s) { return (s.name + ' ' + names(s.team)).toLowerCase().indexOf(q) > -1; });
+    var codeQ = norm(S.q);
+    if (q) list = list.filter(function (s) {
+      if ((s.name + ' ' + names(s.team)).toLowerCase().indexOf(q) > -1) return true;
+      // an item code or name finds every shoot that item went on
+      return Object.keys(s.packed || {}).concat(Object.keys(s.extra || {})).some(function (k) { var i = item(k); return k === codeQ || (q.length > 2 && i && String(i.name).toLowerCase().indexOf(q) > -1); });
+    });
     var segs = [['open', 'Open', n.open], ['Packing', 'Packing', n.Packing], ['Out', 'Out', n.Out], ['Checking', 'Checking back', n.Checking], ['Closed', 'Closed', n.Closed], ['all', 'All', all.length]];
     var rows = list.map(function (s) {
       var c = counts(s), team = s.team && s.team.length ? s.team : [s.packedBy];
@@ -250,7 +255,7 @@
         '<td>' + (s.reportUrl ? '<a class="btn ghost" style="height:30px" target="_blank" rel="noopener" href="' + esc(s.reportUrl) + '" data-stop>' + ic('doc', 15) + 'Report</a>' : '') + '</td></tr>';
     }).join('');
     return '<div class="head"><div><h1>Shoots</h1><p>Everything packed in the app in the last 4 months</p></div></div>' +
-      '<div class="toolbar"><div class="search">' + ic('search', 16) + '<input id="q" placeholder="Search shoots or people" value="' + esc(S.q) + '"></div>' +
+      '<div class="toolbar"><div class="search">' + ic('search', 16) + '<input id="q" placeholder="Search shoots, people or an item code" value="' + esc(S.q) + '"></div>' +
       '<div class="seg">' + segs.map(function (x) { return '<button class="' + (f === x[0] ? 'on' : '') + '" data-shootf="' + x[0] + '">' + x[1] + '<i>' + x[2] + '</i></button>'; }).join('') + '</div></div>' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Shoot date</th><th>Shoot</th><th>Status</th><th>Team</th><th>Gear</th><th></th></tr></thead><tbody>' +
       (rows || '<tr><td colspan="6" class="empty">No shoots here.</td></tr>') + '</tbody></table></div>';
@@ -353,6 +358,17 @@
       '<button class="btn" data-act="print-sel">' + ic('qr', 16) + 'Add to Print List</button>' + (ids.length > 1 ? '<button class="btn" data-act="combine-sel">' + ic('kit', 16) + 'Combine Into One</button>' : '') + (S.f.sticker ? '<button class="btn" data-act="stickers-done">' + ic('check', 16, 2.4) + 'Stickers Done</button>' : '') + '<button class="btn ghost" data-act="clear-sel">Clear</button></div>';
   }
 
+  /** Every shoot an item went on (last 4 months), newest first. */
+  function itemShoots(i) {
+    var list = S.d.sessions.filter(function (s) { return (s.packed && s.packed[i.id]) || (s.extra && s.extra[i.id]); });
+    if (!list.length) return '<div class="sec">Shoots</div><p class="muted small" style="margin:0">Not on any shoot in the last 4 months.</p>';
+    return '<div class="sec">Shoots · ' + list.length + '</div><div class="group">' + list.slice(0, 12).map(function (s) {
+      var st = s.damaged[i.id] ? chip('Damaged', 'red') : s.extra[i.id] && !s.packed[i.id] ? chip('Extra', 'v') : s.back[i.id] ? chip('Back', 'g') : s.phase === 'Closed' ? chip('Missing', 'red') : s.phase === 'Packing' ? chip('Packing', 'y') : chip('Out', 'y');
+      var who = s.packed[i.id] ? first(nameOf(s.packed[i.id].by)) : '';
+      return '<button class="li shoot-li" data-shoot="' + esc(s.id) + '"><div class="grow"><p>' + esc(s.name) + '</p><div class="sub">' + esc(s.shootDate ? dayName(s.shootDate) : fmtDate(s.created)) + (who ? ' · packed by ' + esc(who) : '') + '</div></div>' + st + '</button>';
+    }).join('') + '</div>' + (list.length > 12 ? '<p class="muted small" style="margin:8px 2px 0">Showing the latest 12. Search ' + esc(i.id) + ' on the Shoots page for all.</p>' : '');
+  }
+
   function itemDrawer(id) {
     var i = item(id); if (!i) return;
     var cats = S.d.cats.slice().sort(function (a, b) { return catRank(a) - catRank(b); });
@@ -361,6 +377,7 @@
     openDrawer('<div class="drawer-h"><div style="flex:1;min-width:0"><span class="code">' + esc(i.id) + '</span><h2>' + esc(i.name) + '</h2></div><button class="icon-btn" data-act="close">' + ic('x') + '</button></div>' +
       '<div class="drawer-b"><div class="qr-box"><img alt="QR code for ' + esc(i.id) + '" src="' + qrData(i.id, 6) + '"><div style="flex:1"><b>' + esc(i.id) + '</b><div class="muted small" style="margin:3px 0 10px">' + esc(where) + (i.lastSeen ? ' · last scanned ' + ago(i.lastSeen) : '') + '</div>' +
       '<div style="display:flex;gap:8px"><button class="btn" data-act="png" data-id="' + esc(i.id) + '">' + ic('down', 16) + 'Download QR</button><button class="btn ghost" data-act="print-one" data-id="' + esc(i.id) + '">' + (S.cart.indexOf(i.id) > -1 ? 'On the Print List' : 'Add to Print List') + '</button></div></div></div>' +
+      itemShoots(i) +
       '<div class="sec">Details</div>' +
       '<div class="field"><label for="f-name">Name</label><input class="inp" id="f-name" value="' + esc(i.name) + '"></div>' +
       '<div class="field"><label for="f-cat">Category</label><select class="inp sel" id="f-cat">' + cats.map(function (c) { return '<option' + (i.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
