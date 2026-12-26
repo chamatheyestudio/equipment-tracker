@@ -343,9 +343,9 @@ function dueTime(s) {
   return due;
 }
 
-function buildState(me) {
+function buildState(me, all) {
   var items = table('Items'), st = table('Sessions'), scans = table('Scans');
-  var cutoff = Date.now() - 120 * 864e5;
+  var cutoff = all ? 0 : Date.now() - 120 * 864e5; // the dashboard gets every shoot, the phone the last 4 months
   var sessions = st.rows.filter(function (s) {
     if (!s.SessionID) return false;
     if (s.Phase !== 'Closed') return true;
@@ -374,7 +374,7 @@ function buildState(me) {
     clients: clientList(),
     board: boardShoots(),
     boardSkip: boardSkips(),
-    checks: checkList(scans),
+    checks: checkList(scans, all),
     checkTo: checkTo()
   };
 }
@@ -400,7 +400,7 @@ function nextCode(rows) {
 
 function adminState(me) {
   adminOnly(me);
-  var base = buildState(me), items = table('Items', true);
+  var base = buildState(me, true), items = table('Items', true);
   base.items = items.rows.filter(function (r) { return r.ItemID; }).map(function (r) {
     return { id: norm(r.ItemID), name: r.Name, cat: r.Category, brand: r.Brand || '', cond: r.Condition || 'OK', notes: r.Notes || '',
       status: r.Status || 'In', session: String(r.Session || ''), reprint: truthy(r.Reprint), lastSeen: iso(r.LastSeen), oldId: r.OldID || '', contents: String(r.Contents || '') };
@@ -1236,12 +1236,12 @@ function appendMany(t, objs) {
   objs.forEach(function (o, i) { o._r = start + i; t.rows.push(o); });
 }
 
-function checkList(scans) {
+function checkList(scans, all) {
   try {
     if (!book().getSheetByName('Checks')) return [];
     var rows = table('Checks').rows.filter(function (r) { return r.CheckID; });
     rows.sort(function (a, b) { return (dateOnly(b.Date) + iso(b.CreatedAt)).localeCompare(dateOnly(a.Date) + iso(a.CreatedAt)); });
-    rows = rows.slice(0, 20);
+    if (!all) rows = rows.slice(0, 20);
     var want = {};
     rows.forEach(function (r) { if (r.Status !== 'Done') want[String(r.CheckID)] = 1; });
     var sums = checkSummaries(want, scans);
@@ -1680,6 +1680,22 @@ function checkReportSimple(c, m, d, n, T) {
         });
     });
   }
+  // every item, by type, with what happened to it in this check
+  var allK = seenK.concat(d.onShoot, d.newMissing, d.stillMissing, d.oos).filter(function (k, i, a) { return a.indexOf(k) === i; });
+  var newMiss = {}, oldMiss = {}, onS = {}, oos = {};
+  d.newMissing.forEach(function (k) { newMiss[k] = 1; }); d.stillMissing.forEach(function (k) { oldMiss[k] = 1; }); d.onShoot.forEach(function (k) { onS[k] = 1; }); d.oos.forEach(function (k) { oos[k] = 1; });
+  h += section('Full list', null, allK.length, 'Every item and what happened to it in this check.') +
+    liteGrouped(T, m, allK, function (k) {
+      var s = d.seen[k];
+      if (s && s.problem) return { color: T.red, who: first_(nameOf(s.by)), note: problemHtml(T, String(s.problem)), noteColor: T.red };
+      if (s && s.auto) return { who: 'Not moved' };
+      if (s) return { who: (d.found[k] ? 'Found · ' : '') + (s.typed ? 'Typed · ' : '') + first_(nameOf(s.by)) };
+      if (onS[k]) return { who: 'On ' + (d.shootName[String((m[k] || {}).Session)] || 'a shoot') };
+      if (newMiss[k]) return { color: T.red, who: 'Missing', note: '' };
+      if (oldMiss[k]) return { color: T.red, who: 'Still missing' };
+      if (oos[k]) return { who: 'Out of service' };
+      return {};
+    }, false);
   h += '<div style="' + F + 'color:' + T.muted + ';font-size:11px;margin:30px 0 0">EyeStudio Loadout · Check ' + esc(c.CheckID) + '</div>';
   return '<div style="background:' + T.bg + ';padding:8px 4px;color:' + T.text + '">' + h + '</div>';
 }
@@ -1690,6 +1706,24 @@ function makeCheckReport(c, items, d, n) {
   var pdf = Utilities.newBlob(checkReportSimple(c, m, d, n, T), 'text/html', 'check.html').getAs('application/pdf')
     .setName('Equipment check ' + dateOnly(c.Date) + '.pdf');
   return DriveApp.getFolderById(prop('REPORTS_FOLDER')).createFile(pdf).getUrl();
+}
+
+/** Makes a finished check's PDF again from what was recorded (used when the report layout changes). */
+function remakeCheckReport(checkId) {
+  var t = checkTable(), c = findCheck(t, checkId), items = table('Items'), scans = table('Scans'), st = table('Sessions'), id = String(c.CheckID);
+  var want = {}; want[id] = 1; var sum = checkSummaries(want, scans)[id];
+  var d = { seen: sum.seen, found: sum.found, backin: sum.backin, onShoot: [], newMissing: [], stillMissing: [], oos: [], prev: null, prevSeen: {}, shootName: {}, shootLate: {} };
+  st.rows.forEach(function (s) { d.shootName[String(s.SessionID)] = s.ShootName; });
+  items.rows.forEach(function (it) {
+    var k = norm(it.ItemID); if (!k || sum.seen[k]) return;
+    if (it.Status === 'Out') d.onShoot.push(k);
+    else if (it.Status === 'Missing') (String(it.Session) === id ? d.newMissing : d.stillMissing).push(k);
+    else if (it.Condition === 'Out of service') d.oos.push(k);
+  });
+  var n = JSON.parse(c.Counts || '{}');
+  var url = makeCheckReport(c, items, d, n);
+  setCell(t, c, 'ReportUrl', url);
+  return url;
 }
 
 /** Sends the finished report back to the phone, so it downloads without needing Drive access. */

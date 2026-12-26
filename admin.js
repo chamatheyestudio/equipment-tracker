@@ -57,6 +57,7 @@
     plan: '<path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="16" r="3"/>',
     items: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+    check2: '<rect x="5" y="4" width="14" height="17" rx="3"/><path d="M9 4.5V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="m9 13 2 2 4-4"/>',
     kit: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
     toggle: '<rect x="2.5" y="6.5" width="19" height="11" rx="5.5"/><circle cx="16" cy="12" r="3"/>',
     dup: '<rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -176,9 +177,9 @@
     if (!S.d) { $('#app').innerHTML = '<div class="loading">Loading the dashboard…</div>'; return; }
     if (!S.me || !S.me.isAdmin) { $('#app').innerHTML = '<div class="signin"><div class="card"><h1>Admins only</h1><p>This dashboard is for admins. Use the Equipment Tracker app on your phone.</p><a class="btn" href="./">Open the app</a></div></div>'; return; }
     var nOpen = openShoots().length, nDup = dupGroups().length;
-    var nav = [['overview', 'Overview', 'home', ''], ['shoots', 'Shoots', 'shoots', nOpen ? nOpen + ' open' : ''], ['planned', 'Planned', 'plan', ''],
+    var nav = [['overview', 'Overview', 'home', ''], ['shoots', 'Shoots', 'shoots', nOpen ? nOpen + ' open' : ''], ['planned', 'Planned', 'plan', ''], ['checks', 'Checks', 'check2', ''],
       ['equipment', 'Equipment', 'items', S.d.items.filter(function (i) { return !gone(i); }).length], ['kits', 'Kits', 'kit', (S.d.kits || []).length || ''], ['duplicates', 'Duplicates', 'dup', nDup || '']];
-    var main = { overview: pageOverview, shoots: pageShoots, planned: pagePlanned, equipment: pageEquipment, kits: pageKits, duplicates: pageDuplicates }[S.page]();
+    var main = { overview: pageOverview, shoots: pageShoots, planned: pagePlanned, equipment: pageEquipment, checks: pageChecks, kits: pageKits, duplicates: pageDuplicates }[S.page]();
     $('#app').innerHTML = '<div class="shell"><aside class="side">' +
       '<div class="brand"><i>ES</i><div><b>Loadout</b><span>by EyeStudio</span></div></div>' +
       nav.map(function (n) { return '<button class="nav' + (S.page === n[0] ? ' on' : '') + '" data-go="' + n[0] + '">' + ic(n[2]) + n[1] + (n[3] !== '' ? '<span class="count">' + n[3] + '</span>' : '') + '</button>'; }).join('') +
@@ -221,7 +222,7 @@
       '<button class="card stat' + (overdue ? ' r' : '') + '" data-go="shoots" data-shootf2="open"><b>' + overdue + '</b><span>Not checked back on time</span></button></div>' +
       '<div class="grid g2"><div class="grid">' +
       '<section class="card"><div class="card-h"><h2>On shoots now</h2><button class="link" data-go="shoots">All shoots</button></div><div class="shoots">' + shoots + '</div></section>' +
-      '<section class="card"><div class="card-h"><h2>Equipment check</h2></div>' + check + '</section></div>' +
+      '<section class="card"><div class="card-h"><h2>Equipment check</h2><button class="link" data-go="checks">All checks</button></div>' + check + '</section></div>' +
       '<div class="grid"><section class="card"><div class="card-h"><h2>Coming up on the board</h2><button class="link" data-go="planned">Next 30 days</button></div><div class="list">' + up + '</div></section>' +
       '<section class="card"><div class="card-h"><h2>Missing</h2>' + (missing.length > 7 ? '<button class="link" data-filter="Missing">See all ' + missing.length + '</button>' : '') + '</div><div class="list">' + miss + '</div></section></div></div>';
   }
@@ -254,7 +255,7 @@
         '<td class="num">' + (s.phase === 'Checking' || s.phase === 'Closed' ? c.back + ' of ' + c.packed + ' back' : plural(c.packed, 'item')) + (c.missing ? ' <span style="color:var(--red)">· ' + c.missing + ' missing</span>' : '') + '</td>' +
         '<td>' + (s.reportUrl ? '<a class="btn ghost" style="height:30px" target="_blank" rel="noopener" href="' + esc(s.reportUrl) + '" data-stop>' + ic('doc', 15) + 'Report</a>' : '') + '</td></tr>';
     }).join('');
-    return '<div class="head"><div><h1>Shoots</h1><p>Everything packed in the app in the last 4 months</p></div></div>' +
+    return '<div class="head"><div><h1>Shoots</h1><p>Every shoot packed in the app</p></div></div>' +
       '<div class="toolbar"><div class="search">' + ic('search', 16) + '<input id="q" placeholder="Search shoots, people or an item code" value="' + esc(S.q) + '"></div>' +
       '<div class="seg">' + segs.map(function (x) { return '<button class="' + (f === x[0] ? 'on' : '') + '" data-shootf="' + x[0] + '">' + x[1] + '<i>' + x[2] + '</i></button>'; }).join('') + '</div></div>' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Shoot date</th><th>Shoot</th><th>Status</th><th>Team</th><th>Gear</th><th></th></tr></thead><tbody>' +
@@ -297,6 +298,23 @@
     }).join('');
     return '<div class="head"><div><h1>Planned shoots</h1><p>From the Photo Video Board, next 30 days</p></div><div class="acts"><button class="btn ghost" data-act="reload">' + ic('refresh', 16) + 'Refresh</button></div></div>' +
       (h || '<div class="card empty">Nothing planned on the board for the next 30 days.</div>');
+  }
+
+  /* ------------------------------------------------------------ checks */
+  function pageChecks() {
+    var list = (S.d.checks || []).slice();
+    var rows = list.map(function (c) {
+      var n = c.counts || {}, bad = (n.notFound || 0) + (n.stillMissing || 0);
+      var st = c.status === 'Done' ? (bad ? chip(bad + ' not found', 'red') : chip('All accounted for', 'g')) : c.status === 'Open' ? chip('In progress', 'o') : chip('Planned', 'o');
+      var nums = c.status === 'Done' ? (n.seen || 0) + ' of ' + (n.total || 0) + ' checked' + (n.problems ? ' · <span style="color:var(--red)">' + plural(n.problems, 'problem') + '</span>' : '') + (n.found ? ' · ' + n.found + ' found again' : '') : '';
+      return '<tr><td class="num" style="width:150px">' + esc(dayName(c.date)) + '</td><td>' + st + '</td>' +
+        '<td><div style="display:flex;align-items:center;gap:8px">' + avs(c.people) + '<span class="muted small">' + esc(names(c.people)) + '</span></div></td>' +
+        '<td class="muted small">' + nums + '</td>' +
+        '<td style="text-align:right">' + (c.reportUrl ? '<a class="btn ghost" style="height:30px" target="_blank" rel="noopener" href="' + esc(c.reportUrl) + '">' + ic('doc', 15) + 'Report</a>' : '') + '</td></tr>';
+    }).join('');
+    return '<div class="head"><div><h1>Equipment checks</h1><p>' + plural(list.length, 'check') + ' so far</p></div></div>' +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Day</th><th>Result</th><th>Done by</th><th>Count</th><th></th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="5" class="empty">No checks yet.</td></tr>') + '</tbody></table></div>';
   }
 
   /* --------------------------------------------------------- equipment */
@@ -361,7 +379,7 @@
   /** Every shoot an item went on (last 4 months), newest first. */
   function itemShoots(i) {
     var list = S.d.sessions.filter(function (s) { return (s.packed && s.packed[i.id]) || (s.extra && s.extra[i.id]); });
-    if (!list.length) return '<div class="sec">Shoots</div><p class="muted small" style="margin:0">Not on any shoot in the last 4 months.</p>';
+    if (!list.length) return '<div class="sec">Shoots</div><p class="muted small" style="margin:0">Not on any shoot yet.</p>';
     return '<div class="sec">Shoots · ' + list.length + '</div><div class="group">' + list.slice(0, 12).map(function (s) {
       var st = s.damaged[i.id] ? chip('Damaged', 'red') : s.extra[i.id] && !s.packed[i.id] ? chip('Extra', 'v') : s.back[i.id] ? chip('Back', 'g') : s.phase === 'Closed' ? chip('Missing', 'red') : s.phase === 'Packing' ? chip('Packing', 'y') : chip('Out', 'y');
       var who = s.packed[i.id] ? first(nameOf(s.packed[i.id].by)) : '';
@@ -780,7 +798,7 @@
       if (e.target.closest && e.target.closest('.modal') && e.target.tagName === 'INPUT') { var sv = $('[data-act="add-save"]') || $('[data-act="combine-save"]'); if (sv) sv.click(); }
     }
   });
-  window.addEventListener('hashchange', function () { var p = location.hash.slice(1); if (p && p !== S.page && ['overview', 'shoots', 'planned', 'equipment', 'kits', 'duplicates'].indexOf(p) > -1) { S.page = p; render(); } });
+  window.addEventListener('hashchange', function () { var p = location.hash.slice(1); if (p && p !== S.page && ['overview', 'shoots', 'planned', 'checks', 'equipment', 'kits', 'duplicates'].indexOf(p) > -1) { S.page = p; render(); } });
   // keep the numbers fresh while the dashboard is open
   setInterval(function () { if (S.token && S.d && !document.hidden && !$('.drawer') && !$('#modal').innerHTML) load(true); }, 60000);
 
@@ -805,7 +823,7 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) checkVersion(); });
   window.addEventListener('focus', checkVersion);
 
-  var h0 = location.hash.slice(1); if (['overview', 'shoots', 'planned', 'equipment', 'kits', 'duplicates'].indexOf(h0) > -1) S.page = h0;
+  var h0 = location.hash.slice(1); if (['overview', 'shoots', 'planned', 'checks', 'equipment', 'kits', 'duplicates'].indexOf(h0) > -1) S.page = h0;
   render();
   if (S.token) load();
 })();
