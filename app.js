@@ -258,7 +258,7 @@
       refresh();
       toast({ title: (j.by || 'Someone') + ' already started this shoot', sub: 'You are packing it together now', kind: 'ok', ms: 4500 });
     }
-    if (op.type === 'confirmPacking' && j.waiting && j.waiting.length && !op.body.knew) toast({ title: andList(j.waiting) + (j.waiting.length === 1 ? ' is' : ' are') + ' still packing', sub: 'The shoot goes out when they tap Done packing', kind: 'warn', ms: 5000 });
+    if (op.type === 'confirmPacking' && j.waiting && j.waiting.length && !op.body.knew) toast({ title: andList(j.waiting) + (j.waiting.length === 1 ? ' is' : ' are') + ' still packing', sub: 'The shoot goes out when they tap Done Packing', kind: 'warn', ms: 5000 });
     if (op.type === 'checkScan') {
       if (j.result === 'closed') toast({ title: 'This check is already finished', kind: 'grey' });
       else if (j.result === 'late') toast({ title: j.item + ' cleared', sub: 'Scanned after the check finished, so it is no longer missing', kind: 'ok' });
@@ -726,7 +726,7 @@
   }
   function render(keepSheet) {
     app = app || $('#app');
-    document.body.dataset.mode = (S.view === 'check' || S.view === 'allback' || S.view === 'audit') ? 'check' : 'pack';
+    document.body.dataset.mode = S.view === 'audit' ? 'audit' : (S.view === 'check' || S.view === 'allback') ? 'check' : 'pack';
     if (!S.token || !S.me) { stopCamera(); app.innerHTML = renderSignin(); bindSignin(); renderSheet(); return; }
     if (!S.model) { app.innerHTML = '<div class="view" style="display:flex;align-items:center;justify-content:center"><div class="spinner"></div></div>'; return; }
     if (S.view === 'pack' || S.view === 'check' || S.view === 'audit') { renderScanner(); if (keepSheet !== true) renderSheet(); positionToast(); return; }
@@ -900,14 +900,14 @@
 
   function checkCard(ck) {
     var a = auditCounts(S.model, ck), today = todayIso(), due = ck.date <= today, open = ck.status === 'Open', mine = ck.people.indexOf(S.me.email) > -1;
-    var chipx = open ? chip('In progress', 'v') : ck.date === today ? chip('Today', 'v') : due ? chip('Not done yet', 'red') : chip(dayName(ck.date), 'grey');
+    var chipx = open ? chip('In progress', 'o') : ck.date === today ? chip('Today', 'o') : due ? chip('Not done yet', 'red') : chip(dayName(ck.date), 'grey');
     var meta = namesList(ck.people) + (open ? ' \u00b7 ' + a.seen + ' checked, ' + a.todo.length + ' to go' : due ? '' : ' \u00b7 planned');
     var pct = a.total ? Math.round((a.seen + a.onShoot.length) / a.total * 100) : 0;
-    var act = open || due || mine ? '<span class="card-act ret">' + ic('scan', 20, 2.3) + '<span>' + (open ? 'Continue Check' : 'Start Check') + '</span>' + ic('chev', 18, 2.4) + '</span>' : '';
+    var act = open || due || mine ? '<span class="card-act aud">' + ic('scan', 20, 2.3) + '<span>' + (open ? 'Continue Check' : 'Start Check') + '</span>' + ic('chev', 18, 2.4) + '</span>' : '';
     return '<button class="card press ck" data-act="audit-open"><div style="display:flex;gap:12px;align-items:flex-start">' + dateTile(ck.date) + '<div style="flex:1;min-width:0">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' + chipx + '<span class="muted small">' + plural(a.total, 'item') + '</span></div>' +
       '<p style="margin:8px 0 0;font-size:17px;font-weight:600">Weekly equipment check</p><p class="muted small clamp1" style="margin:3px 0 0">' + esc(meta) + '</p>' +
-      (open ? '<div class="bar" style="margin-top:12px"><i style="width:' + pct + '%;background:var(--ret)"></i></div>' : '') + '</div></div>' + act + '</button>';
+      (open ? '<div class="bar" style="margin-top:12px"><i style="width:' + pct + '%;background:var(--audit)"></i></div>' : '') + '</div></div>' + act + '</button>';
   }
 
   function renderOut() {
@@ -1268,7 +1268,7 @@
       var tab = S.packTab === 'topack' && kit.length ? 'topack' : 'scanned';
       h = '<div style="display:flex;align-items:center;gap:8px;padding:0 4px"><p style="margin:0;flex:1"><span class="big" style="font-size:22px">' + codes.length + '</span> <span class="muted" style="font-weight:500">scanned</span></p><span data-sync>' + syncChip() + '</span></div>';
       var doneOthers = (s.packDone || []).filter(function (e) { return e !== S.me.email; });
-      if (doneOthers.length && s.phase === 'Packing') h += '<p class="small" style="margin:8px 4px 0;color:var(--pack)">' + esc(namesList(doneOthers)) + (doneOthers.length === 1 ? ' is' : ' are') + ' done. Tap Done packing when you finish.</p>';
+      if (doneOthers.length && s.phase === 'Packing') h += '<p class="small" style="margin:8px 4px 0;color:var(--pack)">' + esc(namesList(doneOthers)) + (doneOthers.length === 1 ? ' is' : ' are') + ' done. Tap Done Packing when you finish.</p>';
       else if (s.phase === 'Out') h += '<p class="small" style="margin:8px 4px 0;color:var(--pack)">This shoot is already out. Anything you add now goes in a follow up email when you tap Done packing.</p>';
       if (kit.length) h += '<div class="seg" style="margin:12px 0 4px"><button class="' + (tab === 'topack' ? 'on' : '') + '" data-act="ptab" data-t="topack">To pack ' + todo.length + '</button><button class="' + (tab === 'scanned' ? 'on' : '') + '" data-act="ptab" data-t="scanned">Scanned ' + codes.length + '</button></div>';
       if (tab === 'topack') {
@@ -1276,8 +1276,6 @@
           : '<div class="empty" style="padding:28px 12px"><b>Kit complete</b>Everything from the past shoot is scanned.</div>';
       } else {
         var recent = codes.slice().sort(function (a, b) { return (s.packed[b].at || '').localeCompare(s.packed[a].at || ''); });
-        h += goesWithHtml(goesWith(s), true);
-        if (recent.length && goesWith(s).length) h += '<p class="sec" style="margin-top:18px">Scanned</p>';
         h += recent.length ? '<div style="margin:4px -16px 0">' + recent.map(function (k) {
           var it = item(S.model, k) || {};
           return '<div class="swipe" data-swipe="' + esc(k) + '"><button class="under" data-act="remove" data-code="' + esc(k) + '">' + ic('trash', 20) + 'Remove</button>' +
@@ -1627,10 +1625,8 @@
           '<div class="grow"><p>' + esc(on) + (others.length === 1 ? ' is' : ' are') + ' still packing</p><p class="sub">Last scan ' + esc(ago(new Date(Math.max.apply(null, others.map(function (o) { return o.at; }))).toISOString())) + '</p></div></div></div>' +
           '<button class="cta press" style="margin-top:14px" data-act="confirm-packing" data-confirm="Your part of the packing is marked done.">I\u2019m Done</button>' +
           '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-force="1" data-confirm="The gear goes out and the team gets the email.">Everyone\u2019s Done</button>' +
-          '<p class="muted small" style="text-align:center;margin:12px 0 0">The gear out email goes when the last person taps Done packing.</p>';
+          '<p class="muted small" style="text-align:center;margin:12px 0 0">The gear out email goes when the last person taps Done Packing.</p>';
       } else h += '<button class="cta press" style="margin-top:18px" data-act="confirm-packing" data-confirm="The gear goes out and the team gets the email.">Confirm Packing</button>';
-      if (codes.length && s.phase === 'Packing' && s.shootDate <= todayIso()) h += '<button class="btn2 press" style="margin-top:10px" data-act="confirm-packing" data-back="1" data-confirm="The shoot is logged as out and back, then closed.">Already Back</button>' +
-        '<p class="muted small" style="text-align:center;margin:10px 0 0">Forgot to pack in the app? Scan what was taken, then tap Already Back. The shoot is logged and closed.</p>';
       h += '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Go Back</button>';
     } else if (sh.type === 'finish') {
       var c = counts(s), missing = sortCodes(Object.keys(s.packed).filter(function (k) { return !s.back[k]; })), dmg = Object.keys(s.damaged);
@@ -1872,7 +1868,7 @@
         var force = !!el.dataset.force, wait = s.phase === 'Packing' && !force ? stillPacking(s, S.me.email) : [];
         enqueue({ type: 'confirmPacking', body: { sessionId: s.id, force: force, knew: wait.length > 0 } });
         S.sheet = null; S.stack = [{ view: 'home', tab: 'home' }]; go('session', { sid: s.id }, true);
-        if (wait.length) toast({ title: 'Your part is done', sub: 'The shoot goes out when ' + andList(wait.map(function (o) { return whoShort(o.email); })) + ' taps Done packing', kind: 'ok', ms: 4000 });
+        if (wait.length) toast({ title: 'Your part is done', sub: 'The shoot goes out when ' + andList(wait.map(function (o) { return whoShort(o.email); })) + ' taps Done Packing', kind: 'ok', ms: 4000 });
         else toast({ title: 'Packing confirmed', sub: 'Have a good shoot', kind: 'ok' });
         break;
       }

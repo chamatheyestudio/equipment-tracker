@@ -1,4 +1,4 @@
-/* EyeStudio Equipment Tracker. Option A: sunflower for going out, orange for checks and coming back. */
+/* EyeStudio Equipment Tracker. Option A: sunflower for going out, violet for coming back, orange for the equipment check. */
 :root {
   --bg: #0B0C11;
   --card: #181A23;
@@ -12,8 +12,10 @@
   --sheet: rgba(26, 28, 38, .97);
   --pack: #FFD43B;
   --pack-rgb: 255, 212, 59;
-  --ret: #F28C5B;
-  --ret-rgb: 242, 140, 91;
+  --ret: #9D8CFF;
+  --ret-rgb: 157, 140, 255;
+  --audit: #F28C5B;
+  --audit-rgb: 242, 140, 91;
   --red: #FF5C7A;
   --red-rgb: 255, 92, 122;
   --green: #3DDC84;
@@ -26,6 +28,7 @@
   color-scheme: dark;
 }
 body[data-mode="check"] { --accent: var(--ret); --accent-rgb: var(--ret-rgb); }
+body[data-mode="audit"] { --accent: var(--audit); --accent-rgb: var(--audit-rgb); }
 
 * { box-sizing: border-box; }
 html {
@@ -124,6 +127,7 @@ input, textarea { font-size: 16px; }
 .chip { font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 99px; white-space: nowrap; display: inline-block; }
 .chip.y { background: rgba(var(--pack-rgb), .16); color: var(--pack); }
 .chip.v { background: rgba(var(--ret-rgb), .16); color: var(--ret); }
+.chip.o { background: rgba(var(--audit-rgb), .16); color: var(--audit); }
 .chip.red { background: rgba(var(--red-rgb), .16); color: var(--red); }
 .chip.ok { background: rgba(var(--green-rgb), .16); color: var(--green); }
 .chip.grey { background: rgba(235, 235, 245, .12); color: var(--grey); }
@@ -328,7 +332,7 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .dtile b { font-size: 17px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); }
 .dtile.today small { color: var(--pack); }
 .dtile.today b { color: var(--text); }
-.card.ck .dtile.today small { color: var(--ret); }
+.card.ck .dtile.today small { color: var(--audit); }
 .card-act {
   margin-top: 14px; height: 50px; border-radius: 25px; width: 100%;
   display: flex; align-items: center; gap: 10px; padding: 0 16px 0 18px;
@@ -338,6 +342,7 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .card-act span { flex: 1; text-align: left; }
 .card-act.pack { background: var(--pack); }
 .card-act.ret { background: var(--ret); }
+.card-act.aud { background: var(--audit); }
 .card:active .card-act { filter: brightness(1.08); transform: scale(.985); }
 .type-link { background: none; border: 0; height: 44px; padding: 0 4px; color: var(--muted); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
@@ -356,9 +361,9 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .segdot { display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--ret); vertical-align: middle; margin: 0 0 2px 4px; }
 .sheet .row[role="button"] { cursor: pointer; }
 .tabbar button { position: relative; }
-.tabdot { position: absolute; top: 7px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 4px; background: var(--ret); box-shadow: 0 0 0 2px rgba(20, 21, 28, .9); }
+.tabdot { position: absolute; top: 7px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 4px; background: var(--audit); box-shadow: 0 0 0 2px rgba(20, 21, 28, .9); }
 .tabbar button { position: relative; }
-.tabdot { position: absolute; top: 7px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 4px; background: var(--ret); box-shadow: 0 0 0 2px rgba(20, 21, 28, .9); }
+.tabdot { position: absolute; top: 7px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 4px; background: var(--audit); box-shadow: 0 0 0 2px rgba(20, 21, 28, .9); }
 .tabbar button { min-width: 0; white-space: nowrap; letter-spacing: -.1px; }
 .tabbar button { flex-direction: row; gap: 6px; font-size: 13px; font-weight: 600; transition: flex .25s ease; }
 .tabbar button.on { flex: 2.1; }
@@ -366,7 +371,7 @@ textarea.note { width: 100%; border: 0; border-radius: 20px; background: rgba(25
 .tabdot { top: 10px; left: calc(50% + 6px); }
 .tabbar button.on .tabdot { left: 22px; }
 @media (prefers-reduced-motion: reduce) { .tabbar button { transition: none; } }
-.stepno { flex: none; width: 26px; height: 26px; border-radius: 13px; background: rgba(var(--ret-rgb), .18); color: var(--ret); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.stepno { flex: none; width: 26px; height: 26px; border-radius: 13px; background: rgba(var(--audit-rgb), .18); color: var(--audit); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
 @media (max-width: 350px) { .tabbar button { gap: 4px; font-size: 12px; } .tabbar button.on { flex: 2.8; } }
 /* camera blocked or busy: clear the scan frame and keep the message clear of the top chips and the panel */
 .cam-msg { padding: 92px 24px 44px; gap: 8px; background: rgba(11, 12, 17, .88); }
