@@ -587,7 +587,7 @@ function sessionsWith(col) {
 }
 
 /** Shoots planned on the Photo Video Board for today and tomorrow. Read only. Grouped by client and day. */
-function boardShoots() { return boardRange(-3, 1, 'board3'); }
+function boardShoots() { return boardRange(-3, 366, 'boardAll'); }
 
 /** Board shoots from today+fromDays to today+toDays, grouped by day and client. */
 function boardRange(fromDays, toDays, cacheKey) {
@@ -608,7 +608,7 @@ function boardRange(fromDays, toDays, cacheKey) {
     var groups = {};
     rows('Plan').forEach(function (r) {
       var d = day(r.Day);
-      // today and tomorrow to pack for, and the last 3 days so a shoot nobody packed in the app can still be logged
+      // everything planned from today on, and the last 3 days so a shoot nobody packed in the app can still be logged
       if (String(r.Kind) !== 'shoot' || d < from || d > tomorrow || /^y/i.test(String(r.Dropped || ''))) return;
       var bank = banks[String(r['Bank ID'] || '')], client = String(bank ? bank.Client : r.Text || '').trim();
       if (!client) return;

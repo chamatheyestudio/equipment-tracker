@@ -408,7 +408,8 @@
   function boardWhen(d) {
     var t = todayIso(), y = new Date(Date.now() - 864e5);
     if (d === t) return 'Today';
-    if (d > t) return 'Tomorrow';
+    var tm = new Date(Date.now() + 864e5);
+    if (d === tm.getFullYear() + '-' + ('0' + (tm.getMonth() + 1)).slice(-2) + '-' + ('0' + tm.getDate()).slice(-2)) return 'Tomorrow';
     if (d === y.getFullYear() + '-' + ('0' + (y.getMonth() + 1)).slice(-2) + '-' + ('0' + y.getDate()).slice(-2)) return 'Yesterday';
     return fmtDate(d);
   }
@@ -426,6 +427,11 @@
       '<p style="margin:8px 0 0;font-size:17px;font-weight:600">' + esc(g.client) + '</p>' +
       (g.jobs.length ? '<p class="muted small clamp1" style="margin:3px 0 0">' + esc(g.jobs.join(' \u00b7 ')) + '</p>' : '') + '</div></div>' +
       '<span class="card-act pack">' + ic('scan', 20, 2.3) + '<span>Start Packing</span>' + ic('chev', 18, 2.4) + '</span></button>';
+  }
+  /** admins get a delete button right on the card */
+  function withDel(card, act, attrs) {
+    if (!(S.me && S.me.isAdmin)) return card;
+    return '<div class="cardx">' + card + '<button class="card-del press" data-act="' + act + '" ' + attrs + ' aria-label="Delete">' + ic('trash', 20) + '</button></div>';
   }
   function openFromBoard(g) {
     S.form = { name: g.client, shootDate: g.day, team: g.people.slice(), basedOn: '', err: '', board: g.keys.join(',') };
@@ -909,12 +915,12 @@
       '<div class="stat' + (overdue ? ' red' : '') + '"><b>' + overdue + '</b><span>Overdue</span></div></div>';
     var bo = boardOpen(), bm = boardMissed();
     if (bm.length) h += '<p class="sec">Not packed in the app</p><div class="stack">' + bm.map(missedCard).join('') + '</div>';
-    if (bo.length) h += '<p class="sec">Planned on the board</p><div class="stack">' + bo.map(boardCard).join('') + '</div>';
+    if (bo.length) h += '<p class="sec">Planned on the board</p><div class="stack">' + bo.map(function (g, i) { return withDel(boardCard(g, i), 'board-skip-ask', 'data-i="' + i + '" data-from="open"'); }).join('') + '</div>';
     h += '<p class="sec">Active</p>';
     if (!act.length) {
       h += '<div class="empty"><b>Nothing out right now</b>Tap the + button to start packing for a shoot.</div>';
     } else {
-      h += '<div class="stack">' + act.map(sessionCard).join('') + '</div>';
+      h += '<div class="stack">' + act.map(function (x) { return withDel(sessionCard(x), 'ask-delete-sid', 'data-sid="' + esc(x.id) + '"'); }).join('') + '</div>';
     }
     var missing = m.items.filter(function (i) { return i.status === 'Missing'; });
     if (missing.length) {
@@ -1751,7 +1757,7 @@
       h = sheetHead('Cancel this check?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(cc0 ? dayName(cc0.date) + ' \u00b7 ' + namesList(cc0.people) : '') + '. Anything scanned for it is cleared and they get an email that it is off.</p>' +
         '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="check-cancel-yes">Cancel Check</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep It</button>';
     } else if (sh.type === 'boardskip') {
-      h = sheetHead('Remove this shoot?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(sh.g.client + ' \u00b7 ' + fmtDate(sh.g.day)) + '. Use this when no gear went out, so it stops showing as not packed.</p>' +
+      h = sheetHead('Remove this shoot?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc(sh.g.client + ' \u00b7 ' + fmtDate(sh.g.day)) + (sh.g.past ? '. Use this when no gear went out, so it stops showing as not packed.' : '. It stops showing in the app.') + '</p>' +
         '<button class="cta red press" style="margin-top:18px" data-act="board-skip">Remove</button>' +
         '<button class="btn2 press" style="margin-top:10px" data-act="close-sheet">Go Back</button>';
     } else if (sh.type === 'remove') {
@@ -1772,7 +1778,8 @@
       h = sheetHead('Delete this kit?') + '<p class="muted" style="text-align:center;margin:12px 0 0">' + esc((S.kitForm && S.kitForm.name) || '') + '. Shoots already started from it keep their items.</p>' +
         '<button class="cta press" style="margin-top:18px;background:var(--red)" data-act="kit-delete-yes">Delete Kit</button><button class="link press" style="margin-top:4px" data-act="close-sheet">Keep It</button>';
     } else if (sh.type === 'delete') {
-      h = sheetHead('Delete shoot') + '<p style="margin:16px 4px 0;font-size:15px">Delete <b>' + esc(s.name) + '</b>? All its scans are removed and every item goes back to In. This cannot be undone.</p>' +
+      var ds = sh.sid ? sess(S.model, sh.sid) : s;
+      h = sheetHead('Delete shoot') + '<p style="margin:16px 4px 0;font-size:15px">Delete <b>' + esc(ds ? ds.name : '') + '</b>? All its scans are removed and every item goes back to In. This cannot be undone.</p>' +
         '<button class="cta red press" style="margin-top:18px" data-act="delete-session">Delete Shoot</button><button class="link press" data-act="close-sheet">Keep It</button>';
     } else if (sh.type === 'account') {
       h = sheetHead('Account') + '<div class="group" style="margin-top:12px"><div class="row"><span class="muted" style="flex:1">Name</span><span>' + esc(S.me.name) + '</span></div>' +
@@ -1872,7 +1879,7 @@
       case 'create': createSession(); break;
       case 'board-pick': { var bp = boardOpen()[+el.dataset.i]; if (!bp) break; openFromBoard(bp); go('new'); break; }
       case 'board-log': { var bl = boardMissed()[+el.dataset.i]; if (!bl) break; openFromBoard(bl); go('new'); break; }
-      case 'board-skip-ask': { var bq = boardMissed()[+el.dataset.i]; if (!bq) break; S.sheet = { type: 'boardskip', g: bq }; renderSheet(); break; }
+      case 'board-skip-ask': { var bq = (el.dataset.from === 'open' ? boardOpen() : boardMissed())[+el.dataset.i]; if (!bq) break; S.sheet = { type: 'boardskip', g: bq }; renderSheet(); break; }
       case 'board-skip': {
         var bs = S.sheet && S.sheet.g; if (!bs) break;
         enqueue({ type: 'skipBoard', body: { keys: bs.keys.join(',') } });
@@ -1980,6 +1987,7 @@
       case 'menu': S.sheet = { type: 'menu' }; renderSheet(); break;
       case 'snooze': enqueue({ type: 'snooze', body: { sessionId: s.id } }); S.sheet = null; renderSheet(); toast({ title: 'Okay, we will remind you tomorrow', kind: 'grey' }); break;
       case 'ask-delete': S.sheet = { type: 'delete' }; renderSheet(); break;
+      case 'ask-delete-sid': S.sheet = { type: 'delete', sid: el.dataset.sid }; renderSheet(); break;
       /* weekly check */
       case 'audit-open': {
         var ao = activeCheck(); if (!ao) break;
@@ -2068,7 +2076,7 @@
         enqueue({ type: 'saveCheckTo', body: { emails: left } }); render(); break;
       }
       case 'delete-session':
-        enqueue({ type: 'deleteSession', body: { sessionId: s.id } });
+        enqueue({ type: 'deleteSession', body: { sessionId: (S.sheet && S.sheet.sid) || s.id } });
         S.sheet = null; S.stack = []; S.view = 'home'; S.tab = 'home'; render();
         toast({ title: 'Shoot deleted', kind: 'grey' });
         break;
