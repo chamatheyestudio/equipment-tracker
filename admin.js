@@ -643,7 +643,10 @@
     }).catch(function () { });
   }
   checkVersion();
-  setInterval(checkVersion, 5 * 60000);
+  setInterval(function () { if (!document.hidden) checkVersion(); }, 30000);
+  // and straight away when you come back to the tab
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) checkVersion(); });
+  window.addEventListener('focus', checkVersion);
 
   var h0 = location.hash.slice(1); if (['overview', 'shoots', 'planned', 'equipment', 'kits', 'duplicates'].indexOf(h0) > -1) S.page = h0;
   render();
