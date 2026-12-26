@@ -88,7 +88,9 @@
   }
   function load(quiet) {
     S.syncing = true; setSync();
+    var seq = S.editSeq || 0;
     return call('adminState').then(function (j) {
+      if (S.pending || (S.editSeq || 0) !== seq) { S.syncing = !!S.pending; setSync(); return; } // a newer change is saving; its own refresh follows
       S.d = j.state; S.me = j.state.me; S.loadedAt = Date.now(); S.syncing = false;
       store.set('adminState', j.state); store.set('adminAt', S.loadedAt);
       keepFocus(render);
@@ -102,8 +104,46 @@
   }
   function syncText() { return S.syncing ? '<span class="syncing">Updating</span>' : S.loadedAt ? 'Updated ' + hm(new Date(S.loadedAt).toISOString()) : ''; }
   function setSync() { var u = $('#upd'); if (u) u.innerHTML = syncText(); }
+  /** Saves to the sheet. Changes we can work out here show straight away; the sheet catches up in the background. */
   function act(action, body, ok) {
-    return call(action, body).then(function (j) { if (ok) ok(j); return load(true); }).catch(function (e) { toast(e.message, '', 'red'); throw e; });
+    var local = applyLocal(action, body);
+    if (local) { keepFocus(render); if (ok) ok({}); }
+    S.pending = (S.pending || 0) + 1; S.editSeq = (S.editSeq || 0) + 1;
+    var done = function () { S.pending--; };
+    return call(action, body).then(function (j) { done(); if (!local && ok) ok(j); return load(true); })
+      .catch(function (e) { done(); toast(local ? 'Not saved: ' + e.message : e.message, local ? 'Put back as it was' : '', 'red'); if (local) load(true); throw e; });
+  }
+  function applyLocal(action, b) {
+    var d = S.d; if (!d) return false;
+    var find = function (id) { return d.items.filter(function (i) { return i.id === id; })[0]; };
+    if (action === 'updateItems') {
+      var s = b.set || {};
+      if (s.cond === 'Retired' && b.ids.some(function (id) { var i = find(id); return i && i.status === 'Out'; })) return false;
+      b.ids.forEach(function (id) {
+        var i = find(id); if (!i) return;
+        ['name', 'cat', 'brand', 'notes', 'contents'].forEach(function (k) { if (s[k] !== undefined) i[k] = String(s[k]).trim(); });
+        if (s.reprint !== undefined) i.reprint = !!s.reprint;
+        if (s.cond !== undefined) { i.cond = s.cond; if (gone(i) && i.status === 'Missing') { i.status = 'In'; i.session = ''; } }
+      });
+      return true;
+    }
+    if (action === 'markDuplicates' || action === 'combineItems') {
+      if (b.drop.concat([b.keep]).some(function (id) { var i = find(id); return i && i.status === 'Out'; })) return false;
+      b.drop.forEach(function (id) { var i = find(id); if (i) { i.cond = 'Duplicate'; i.notes = (action === 'combineItems' ? 'Combined into ' : 'Same item as ') + b.keep; } });
+      (d.kits || []).forEach(function (kt) { kt.items = kt.items.map(function (x) { return b.drop.indexOf(x) > -1 ? b.keep : x; }).filter(function (x, i, arr) { return arr.indexOf(x) === i; }); });
+      if (action === 'combineItems') { var k = find(b.keep); if (k) { k.name = b.name; k.reprint = true; if (b.contents !== undefined) k.contents = b.contents; } }
+      return true;
+    }
+    if (action === 'dupDismiss') {
+      d.dupOk = (d.dupOk || []).filter(function (x) { return x !== b.key; }); if (!b.undo) d.dupOk.push(b.key); return true;
+    }
+    if (action === 'saveKit') {
+      d.kits = d.kits || []; var kk = d.kits.filter(function (x) { return x.id === b.id; })[0];
+      if (!kk) { kk = { id: b.id, updatedBy: S.me.email }; d.kits.push(kk); }
+      kk.name = b.name; kk.items = b.items.slice(); if (b.auto !== undefined) kk.auto = !!b.auto; return true;
+    }
+    if (action === 'deleteKit') { d.kits = (d.kits || []).filter(function (x) { return x.id !== b.id; }); return true; }
+    return false;
   }
 
   /* ------------------------------------------------------------ derived */
@@ -586,7 +626,8 @@
     if (x === 'kit-edit') return kitModal(a.dataset.kid);
     if (x === 'kit-auto') {
       var kk = kitById(a.dataset.kid);
-      return act('saveKit', { id: kk.id, name: kk.name, items: kk.items, auto: !kk.auto }, function () { toast(kk.name, !kk.auto ? 'Items now get added together when one is scanned' : 'Items no longer get added together'); });
+      var na = !kk.auto;
+      return act('saveKit', { id: kk.id, name: kk.name, items: kk.items.slice(), auto: na }, function () { toast(kk.name, na ? 'Items now get added together when one is scanned' : 'Items no longer get added together'); });
     }
     if (x === 'kit-pick') { var kf = S.kitForm; var code = a.dataset.code; var ix = kf.items.indexOf(code); if (ix > -1) kf.items.splice(ix, 1); else kf.items.push(code); kf.q = ''; return drawKitModal(true); }
     if (x === 'kit-auto-f') { S.kitForm.auto = !S.kitForm.auto; return drawKitModal(); }

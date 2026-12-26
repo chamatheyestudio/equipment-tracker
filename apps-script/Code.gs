@@ -85,7 +85,10 @@ function book() { return _book || (_book = SpreadsheetApp.openById(prop('SHEET_I
 var GONE = { 'Retired': 1, 'Duplicate': 1 };
 function table(name, raw) {
   var t = tableRaw(name);
-  if (name === 'Items' && !raw) t.rows = t.rows.filter(function (r) { return !GONE[String(r.Condition || '')]; });
+  if (name === 'Items' && !raw) {
+    t.gone = t.rows.filter(function (r) { return GONE[String(r.Condition || '')]; });
+    t.rows = t.rows.filter(function (r) { return !GONE[String(r.Condition || '')]; });
+  }
   return t;
 }
 function tableRaw(name) {
@@ -284,6 +287,8 @@ function findSession(t, id) {
 function itemMap(t) {
   var m = {};
   t.rows.forEach(function (r) { if (r.ItemID) m[norm(r.ItemID)] = r; });
+  // retired and removed codes keep their names in reports; scans check GONE and refuse them
+  if (t.gone) t.gone.forEach(function (r) { var k = norm(r.ItemID); if (k && !m[k]) m[k] = r; });
   return m;
 }
 
@@ -363,6 +368,7 @@ function buildState(me) {
     items: items.rows.filter(function (r) { return r.ItemID; }).map(function (r) {
       return { id: norm(r.ItemID), name: r.Name, cat: r.Category, cond: r.Condition || 'OK', status: r.Status || 'In', session: String(r.Session || ''), reprint: truthy(r.Reprint), lastSeen: iso(r.LastSeen), contents: String(r.Contents || '') };
     }),
+    retired: (items.gone || []).map(function (r) { return { id: norm(r.ItemID), name: r.Name, cat: r.Category, gone: true, note: String(r.Notes || ''), status: 'Retired', cond: String(r.Condition) }; }),
     sessions: sessions,
     kits: kitList(),
     clients: clientList(),
@@ -460,6 +466,7 @@ function markDuplicates(me, b) {
     setCell(items, r, 'Notes', 'Same item as ' + keep);
     if (r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
   });
+  swapKitCodes(drop, keep);
   return { removed: drop };
 }
 
@@ -487,7 +494,12 @@ function combineItems(me, b) {
       if (r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
     }
   });
-  // kits that listed the old codes now list the kept one
+  swapKitCodes(drop, keep);
+  return { keep: keep, removed: drop };
+}
+
+/** Kits that listed codes that were removed now list the code that stays. */
+function swapKitCodes(drop, keep) {
   try {
     var kt = kitTable();
     kt.rows.forEach(function (r) {
@@ -496,7 +508,6 @@ function combineItems(me, b) {
       if (changed) setCell(kt, r, 'Items', ids.join(','));
     });
   } catch (e) { console.error(e); }
-  return { keep: keep, removed: drop };
 }
 
 function dupOkList() { try { return JSON.parse(P().getProperty('DUP_OK') || '[]'); } catch (e) { return []; } }
@@ -654,6 +665,7 @@ function scanItem(me, b) {
   var m = itemMap(items);
   var it = m[code];
   if (!it) return { result: 'unknown', code: code };
+  if (GONE[String(it.Condition || '')]) return { result: 'gone', code: code, note: String(it.Notes || '') || 'Retired, not used any more' };
   if (b.clientId && scans.rows.some(function (r) { return String(r.ClientID) === String(b.clientId); })) return { result: 'dup', item: code };
   var sid = String(s.SessionID);
   var label = code + ' ' + it.Name;
@@ -1291,6 +1303,7 @@ function checkScan(me, b) {
   var items = table('Items'), scans = table('Scans');
   var code = norm(b.itemId), it = itemMap(items)[code];
   if (!it) return { result: 'unknown', code: code };
+  if (GONE[String(it.Condition || '')]) return { result: 'gone', code: code, note: String(it.Notes || '') || 'Retired, not used any more' };
   if (c.Status === 'Done') {
     // a phone that was offline sends its ticks after someone finished: clear what finishing marked missing
     if (it.Status === 'Missing' && String(it.Session) === String(c.CheckID)) {

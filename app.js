@@ -247,6 +247,7 @@
         renderSheet();
       } else if (r === 'oos') { toast({ title: j.label + ' is out of service', sub: 'Not added. Ask Chamath if you need it', kind: 'warn' }); feedback('warn'); }
       else if (r === 'unknown') { toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); feedback('bad'); }
+      else if (r === 'gone') { toast({ title: (j.code || 'This item') + ' is not on the list', sub: j.note || 'Retired, not used any more', kind: 'red' }); feedback('bad'); }
       else if (r === 'found') { toast({ title: j.label + ' found', sub: 'It was missing. Chamath gets a note' }); }
     }
     if (op.type === 'createSession' && j.joined && j.sessionId !== op.body.id) {
@@ -263,6 +264,7 @@
       if (j.result === 'closed') toast({ title: 'This check is already finished', kind: 'grey' });
       else if (j.result === 'late') toast({ title: j.item + ' cleared', sub: 'Scanned after the check finished, so it is no longer missing', kind: 'ok' });
       else if (j.result === 'unknown') { toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); feedback('bad'); }
+      else if (j.result === 'gone') { toast({ title: (j.code || 'This item') + ' is not on the list', sub: j.note || 'Retired, not used any more', kind: 'red' }); feedback('bad'); }
     }
     if (op.type === 'finishCheck') {
       var fs = S.sheet && S.sheet.type === 'auditdone' && S.sheet.cid === op.body.checkId ? S.sheet : null;
@@ -278,7 +280,9 @@
 
   /* ------------------------------------------------------------ local model logic (mirrors the server) */
   function sess(m, id) { return (m.sessions || []).filter(function (s) { return s.id === id; })[0]; }
-  function item(m, code) { return (m.items || []).filter(function (i) { return i.id === code; })[0]; }
+  /* Retired and removed codes are not in the list, but old shoots and kits still need their names. They come back marked gone. */
+  function item(m, code) { return (m.items || []).filter(function (i) { return i.id === code; })[0] || (m.retired || []).filter(function (i) { return i.id === code; })[0]; }
+  function goneText(it) { return /^Combined into|^Same item as/.test(it.note || '') ? it.note + '. Scan that code' : 'Retired, not used any more'; }
 
   function applyOp(m, op) {
     if (!m) return;
@@ -455,6 +459,7 @@
   function localScan(mode, s, code) {
     var it = item(S.model, code);
     if (!it) return { result: 'unknown' };
+    if (it.gone) return { result: 'gone', item: it };
     var label = it.id + ' ' + it.name;
     if (mode === 'pack') {
       if (it.cond === 'Out of service') return { result: 'oos', label: label, item: it };
@@ -483,6 +488,7 @@
     var code = codeFromQr(raw), it = item(S.model, code);
     S.lastScanAt = Date.now(); hideHint();
     if (!it) { feedback('bad'); toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); return; }
+    if (it.gone) { feedback('bad'); toast({ title: code + ' is not on the list', sub: goneText(it), kind: 'red', ms: 4000 }); return; }
     if (c.seen[code] && !c.seen[code].auto) {
       if (Cam.recent[code] && Date.now() - Cam.recent[code] < 15000) return;
       feedback('warn');
@@ -505,6 +511,7 @@
     S.lastScanAt = Date.now(); hideHint();
     switch (r.result) {
       case 'unknown': feedback('bad'); toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); return;
+      case 'gone': feedback('bad'); toast({ title: r.item.id + ' is not on the list', sub: goneText(r.item), kind: 'red', ms: 4000 }); return;
       case 'oos': feedback('warn'); toast({ title: r.item.id + ' is out of service', sub: 'Not added. Ask Chamath if you need it', kind: 'warn' }); return;
       case 'already':
         if (Cam.recent[code] && Date.now() - Cam.recent[code] < 15000) return;
@@ -530,6 +537,7 @@
     if (S.view === 'audit') {
       var ck = activeCheck(), ti = item(S.model, t.code); if (!ck) return;
       if (!ti) return fail('No item with the ID ' + t.code + '. Check the Items tab.');
+      if (ti.gone) return fail(t.code + ' is not on the list. ' + goneText(ti) + '.');
       if (ck.seen[t.code] && !ck.seen[t.code].auto) return fail(t.code + ' is already checked.');
       haptic(); feedback('good');
       enqueue({ type: 'checkScan', body: { checkId: ck.id, itemId: t.code, clientId: uid(), typed: true, reason: t.reason } });
@@ -543,6 +551,7 @@
     var mode = S.view === 'pack' ? 'pack' : 'check';
     var r = localScan(mode, s, t.code);
     if (r.result === 'unknown') return fail('No item with the ID ' + t.code + '. Check the Items tab.');
+    if (r.result === 'gone') return fail(t.code + ' is not on the list. ' + goneText(r.item) + '.');
     if (r.result === 'oos') return fail(t.code + ' is out of service.');
     if (r.result === 'already') return fail(t.code + ' is already on this list.');
     if (r.result === 'elsewhere') return fail(t.code + ' is out on ' + (r.other && r.other.name || 'another shoot') + '. Check it back there first.');
@@ -579,7 +588,7 @@
       if (!k.auto || k.items.indexOf(code) === -1) return;
       k.items.forEach(function (x) {
         if (x === code || (ck.seen && ck.seen[x]) || done.some(function (d) { return d.code === x; })) return;
-        var it = item(S.model, x); if (!it || it.status === 'Out') return;
+        var it = item(S.model, x); if (!it || it.gone || it.status !== 'In') return;
         enqueue({ type: 'checkScan', body: { checkId: cid, itemId: x, clientId: uid(), kit: k.name } });
         Cam.seen[x] = Date.now();
         done.push({ code: x, kit: k.name });
@@ -1630,7 +1639,7 @@
         '<p class="small" data-tmatch style="margin:8px 4px 0;min-height:18px;' + (sh.err ? 'color:var(--red)' : 'color:var(--muted)') + '">' + esc(sh.err || (tit ? tit.name + ' \u00b7 ' + tit.cat : '')) + '</p>' +
         '<p class="sec" style="margin-top:14px">Why are you typing it?</p><div style="display:flex;flex-wrap:wrap;gap:8px">' +
         ['Sticker missing', 'Sticker damaged', 'Sticker won\u2019t scan'].map(function (r) { return '<button class="pill press' + (sh.reason === r ? ' on' : '') + '" data-act="type-reason" data-r="' + esc(r) + '">' + (sh.reason === r ? ic('check', 16, 2.4) : '') + esc(r) + '</button>'; }).join('') + '</div>' +
-        '<p class="muted small" style="margin:10px 4px 0">It goes on the sticker reprint list.</p>' +
+        '<p class="muted small" style="margin:10px 4px 0">It goes on the Needs sticker list.</p>' +
         (pk2 ? '<button class="cta press" style="margin-top:16px" data-act="type-save">Add to This Shoot</button>' :
           '<div style="display:flex;gap:10px;margin-top:16px"><button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="type-save" data-dmg="1">' + (au2 ? 'Problem' : 'Damaged') + '</button>' +
           '<button class="cta press" style="flex:1" data-act="type-save">' + ic('check', 20, 2.6) + (au2 ? 'Checked' : 'Back In') + '</button></div>');
