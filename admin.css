@@ -7,7 +7,7 @@
   --hover: #20232E;
   --text: #F5F6FA;
   --muted: rgba(240, 242, 255, .62);
-  --faint: rgba(240, 242, 255, .38);
+  --faint: rgba(240, 242, 255, .5);
   --line: rgba(255, 255, 255, .07);
   --line2: rgba(255, 255, 255, .12);
   --pack: #FFD43B; --pack-rgb: 255, 212, 59;
@@ -284,6 +284,16 @@ textarea.inp { height: 72px; padding: 10px 12px; resize: vertical; }
 .syncing { color: var(--pack); }
 .syncing::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--pack); margin: 0 5px 1px 0; animation: blink 1s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: .25; } }
+
+/* a click outside a form nudges it instead of closing it */
+.modal.nudge { animation: nudge .32s cubic-bezier(.3,.7,.4,1); }
+.drawer.show.nudge { animation: nudgeX .32s cubic-bezier(.3,.7,.4,1); }
+@keyframes nudge { 30% { transform: scale(1.015); } 60% { transform: scale(.995); } }
+@keyframes nudgeX { 30% { transform: translateX(-6px); } 60% { transform: translateX(2px); } }
+/* keyboard focus is always visible */
+button:focus-visible, a:focus-visible, .inp:focus-visible, select:focus-visible { outline: 2px solid rgba(var(--pack-rgb), .8); outline-offset: 2px; }
+/* room at the bottom so the selection bar never covers the last rows */
+.page { padding-bottom: 110px; }
 
 /* bigger screens: scale the whole dashboard up so text stays readable */
 @media (min-width: 1500px) { html { zoom: 1.12; } }

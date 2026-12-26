@@ -417,6 +417,10 @@ function updateItems(me, b) {
   var items = table('Items', true), ids = (b.ids || []).map(norm), set = b.set || {}, done = 0;
   if (set.cond && TAGS.indexOf(set.cond) === -1) return { ok: false, error: 'Unknown tag.' };
   if (set.name !== undefined && !String(set.name).trim()) return { ok: false, error: 'The name cannot be empty.' };
+  if (set.cond && GONE[set.cond]) {
+    var outNow = items.rows.filter(function (r) { return ids.indexOf(norm(r.ItemID)) > -1 && r.Status === 'Out'; }).map(function (r) { return norm(r.ItemID); });
+    if (outNow.length) return { ok: false, error: outNow.join(', ') + (outNow.length === 1 ? ' is' : ' are') + ' out on a shoot. Retire ' + (outNow.length === 1 ? 'it' : 'them') + ' after the gear is checked back.' };
+  }
   items.rows.forEach(function (r) {
     if (ids.indexOf(norm(r.ItemID)) === -1) return;
     if (set.name !== undefined) setCell(items, r, 'Name', String(set.name).trim());

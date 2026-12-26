@@ -171,7 +171,7 @@
       '<button class="card stat y" data-go="shoots"><b>' + open.length + '</b><span>Shoots open</span></button>' +
       '<button class="card stat" data-filter="Out"><b>' + out + '</b><span>Items out on shoots</span></button>' +
       '<button class="card stat' + (missing.length ? ' r' : '') + '" data-filter="Missing"><b>' + missing.length + '</b><span>Missing items</span></button>' +
-      '<button class="card stat' + (overdue ? ' r' : '') + '" data-go="shoots"><b>' + overdue + '</b><span>Not checked back on time</span></button></div>' +
+      '<button class="card stat' + (overdue ? ' r' : '') + '" data-go="shoots" data-shootf2="open"><b>' + overdue + '</b><span>Not checked back on time</span></button></div>' +
       '<div class="grid g2"><div class="grid">' +
       '<section class="card"><div class="card-h"><h2>On shoots now</h2><button class="link" data-go="shoots">All shoots</button></div><div class="shoots">' + shoots + '</div></section>' +
       '<section class="card"><div class="card-h"><h2>Equipment check</h2></div>' + check + '</section></div>' +
@@ -322,7 +322,7 @@
       (OLD_TAGS[i.cond] ? '<button class="tag-opt on" data-pickt="' + esc(i.cond) + '">' + esc(i.cond) + '</button>' : '') + '</div>' +
       '<p class="muted small" id="f-tagd" style="margin:10px 0 0">' + esc(tagOf(i.cond).d) + '</p>' +
       '<div class="sec">Sticker</div><button class="switch-row" data-act="sticker-tog"><span><b>Needs a new sticker</b><small>Shows in the Needs sticker filter until it is printed</small></span><i class="switch' + (i.reprint ? ' on' : '') + '" id="f-sticker"></i></button>' +
-      '<div style="display:flex;gap:10px;margin-top:22px"><button class="btn y" data-act="save-item" data-id="' + esc(i.id) + '">Save Changes</button><button class="btn ghost" data-act="close">Go Back</button></div></div>');
+      '<div style="display:flex;gap:10px;margin-top:22px"><button class="btn y" data-act="save-item" data-id="' + esc(i.id) + '">Save Changes</button><button class="btn ghost" data-act="close">Go Back</button></div></div>', true);
     S.pickT = i.cond;
   }
 
@@ -349,7 +349,7 @@
   }
   function drawKitModal(keepFocus) {
     var f = S.kitForm, nm = $('#k-name'); if (nm) f.name = nm.value;
-    $('#modal').innerHTML = '<div class="modal-bg" data-act="modal-close"><div class="modal wide" role="dialog" aria-label="Kit"><h2>' + (f.isNew ? 'New Kit' : 'Edit Kit') + '</h2><p class="lead">Pick the items that always go out together.</p>' +
+    $('#modal').innerHTML = '<div class="modal-bg" data-act="nudge"><div class="modal wide" role="dialog" aria-label="Kit"><h2>' + (f.isNew ? 'New Kit' : 'Edit Kit') + '</h2><p class="lead">Pick the items that always go out together.</p>' +
       '<div class="field"><label for="k-name">Name</label><input class="inp" id="k-name" placeholder="e.g. FX3 with cage" value="' + esc(f.name) + '"></div>' +
       '<div class="field"><label>Items · ' + f.items.length + '</label><div class="picked">' + (f.items.length ? f.items.map(function (id) { var i = item(id) || { name: '' }; return '<button class="pill" data-act="kit-pick" data-code="' + esc(id) + '"><b>' + esc(id) + '</b>' + esc(i.name) + ic('x', 13, 2.4) + '</button>'; }).join('') : '<span class="faint small">No items yet. Search below.</span>') + '</div></div>' +
       '<div class="search" style="max-width:none;margin-bottom:8px">' + ic('search', 16) + '<input id="k-q" placeholder="Search code or name to add" value="' + esc(f.q) + '"></div><div class="kit-results" id="k-res"></div>' +
@@ -387,7 +387,7 @@
   /* --------------------------------------------------------- add item */
   function addModal(prefill) {
     var cats = S.d.cats.slice().sort(function (a, b) { return catRank(a) - catRank(b); });
-    $('#modal').innerHTML = '<div class="modal-bg" data-act="modal-close"><div class="modal" role="dialog" aria-label="Add item"><h2>Add Item</h2><p class="lead">It gets the next code and goes on the reprint list for a sticker.</p>' +
+    $('#modal').innerHTML = '<div class="modal-bg" data-act="nudge"><div class="modal" role="dialog" aria-label="Add item"><h2>Add Item</h2><p class="lead">It gets the next code and goes on the reprint list for a sticker.</p>' +
       '<div class="code-preview">' + ic('qr', 18) + '<span>Code</span><b id="m-code">' + esc(S.d.nextCode) + '</b></div>' +
       '<div class="field"><label for="m-name">Name</label><input class="inp" id="m-name" placeholder="e.g. Sony FX3" value="' + esc(prefill || '') + '"></div>' +
       '<div class="row2"><div class="field"><label for="m-cat">Category</label><select class="inp sel" id="m-cat"><option value="">Pick one</option>' + cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
@@ -464,8 +464,8 @@
   }
 
   /* ------------------------------------------------------------ drawer */
-  function openDrawer(html) {
-    $('#drawer').innerHTML = '<div class="scrim" data-act="close"></div><aside class="drawer">' + html + '</aside>';
+  function openDrawer(html, form) {
+    $('#drawer').innerHTML = '<div class="scrim" data-act="' + (form ? 'nudge' : 'close') + '"></div><aside class="drawer">' + html + '</aside>';
     requestAnimationFrame(function () { requestAnimationFrame(function () { $('.scrim').classList.add('show'); $('.drawer').classList.add('show'); }); });
   }
   function closeDrawer() {
@@ -490,7 +490,7 @@
   document.addEventListener('click', function (e) {
     var t = e.target;
     if (t.closest('[data-stop]')) return;
-    var g = t.closest('[data-go]'); if (g) return go(g.dataset.go);
+    var g = t.closest('[data-go]'); if (g) { if (g.dataset.shootf2) S.shootF = g.dataset.shootf2; return go(g.dataset.go); }
     var fl = t.closest('[data-filter]'); if (fl) { S.f = { tag: 'active', cat: '', status: fl.dataset.filter }; S.q = ''; return go('equipment'); }
     var sf = t.closest('[data-shootf]'); if (sf) { S.shootF = sf.dataset.shootf; return render(); }
     var tf = t.closest('[data-tagf]'); if (tf) { S.f.tag = tf.dataset.tagf; S.sel = {}; return render(); }
@@ -524,7 +524,12 @@
     if (!a && row) return itemDrawer(row.dataset.item);
     if (!a) { var m = $('#tagmenu'); if (m && !t.closest('.menu-wrap')) m.classList.remove('open'); return; }
     var x = a.dataset.act;
-    if (x === 'modal-close') { if (t === a || a.tagName === 'BUTTON') $('#modal').innerHTML = ''; return; }
+    if (x === 'nudge') {
+      if (t !== a) return;
+      var box = $('.modal') || $('.drawer'); if (!box) return;
+      box.classList.remove('nudge'); void box.offsetWidth; box.classList.add('nudge'); return;
+    }
+    if (x === 'modal-close') { $('#modal').innerHTML = ''; return; }
     if (x === 'close') return closeDrawer();
     if (x === 'reload') { toast('Refreshing'); return load(); }
     if (x === 'add') return addModal();
@@ -610,7 +615,8 @@
   });
   document.addEventListener('change', function (e) { var f = e.target.dataset && e.target.dataset.f; if (f) { S.f[f] = e.target.value; S.sel = {}; render(); } });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { if ($('#modal').innerHTML) $('#modal').innerHTML = ''; else closeDrawer(); }
+    // Esc only closes popups with nothing to lose; forms close with Go Back
+    if (e.key === 'Escape') { var m = $('#tagmenu'); if (m && m.classList.contains('open')) return m.classList.remove('open'); if (!$('#modal').innerHTML && $('.scrim[data-act="close"]')) closeDrawer(); }
     if (e.key === 'Enter') {
       if (e.target.id === 's-email') $('[data-act="send-code"]').click();
       if (e.target.id === 's-code') $('[data-act="verify"]').click();
