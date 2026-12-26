@@ -428,10 +428,36 @@
       (g.jobs.length ? '<p class="muted small clamp1" style="margin:3px 0 0">' + esc(g.jobs.join(' \u00b7 ')) + '</p>' : '') + '</div></div>' +
       '<span class="card-act pack">' + ic('scan', 20, 2.3) + '<span>Start Packing</span>' + ic('chev', 18, 2.4) + '</span></button>';
   }
-  /** admins get a delete button right on the card */
+  /** admins swipe a card left or right to show Delete */
   function withDel(card, act, attrs) {
     if (!(S.me && S.me.isAdmin)) return card;
-    return '<div class="cardx">' + card + '<button class="card-del press" data-act="' + act + '" ' + attrs + ' aria-label="Delete">' + ic('trash', 20) + '</button></div>';
+    var del = function (side) { return '<button class="cdel ' + side + '" data-act="' + act + '" ' + attrs + '>' + ic('trash', 22) + 'Delete</button>'; };
+    return '<div class="cswipe" data-cswipe>' + del('l') + del('r') + '<div class="cover">' + card + '</div></div>';
+  }
+  var cardDragged = 0, cardOpen = { key: '', pos: 0 };
+  document.addEventListener('click', function (e) { if (Date.now() - cardDragged < 350 && e.target.closest('.cover')) { e.stopPropagation(); e.preventDefault(); } }, true);
+  function bindCardSwipes() {
+    document.querySelectorAll('[data-cswipe]').forEach(function (box) {
+      var over = $('.cover', box), sx = 0, sy = 0, dx = 0, pos = 0, dragging = false, W = 104;
+      var db = $('.cdel', box), key = db.dataset.act + ':' + (db.dataset.sid || db.dataset.i);
+      function set(x, anim) { over.style.transition = anim ? '' : 'none'; over.style.transform = x ? 'translateX(' + x + 'px)' : ''; box.classList.toggle('L', x > 0); box.classList.toggle('R', x < 0); }
+      // stays open when the app refreshes in the background
+      if (cardOpen.key === key && cardOpen.pos) { pos = cardOpen.pos; set(pos, false); }
+      over.addEventListener('pointerdown', function (e) { sx = e.clientX; sy = e.clientY; dx = pos; dragging = false; });
+      over.addEventListener('pointermove', function (e) {
+        if (!sx) return;
+        var mx = e.clientX - sx, my = e.clientY - sy;
+        if (!dragging && Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my)) { dragging = true; try { over.setPointerCapture(e.pointerId); } catch (er) { } }
+        if (dragging) { dx = Math.max(-W - 20, Math.min(W + 20, pos + mx)); set(dx, false); }
+      });
+      function end() {
+        if (dragging) { cardDragged = Date.now(); pos = dx < -48 ? -W : dx > 48 ? W : 0; set(pos, true); }
+        else if (pos) { cardDragged = Date.now(); pos = 0; set(0, true); }
+        if (pos) cardOpen = { key: key, pos: pos }; else if (cardOpen.key === key) cardOpen = { key: '', pos: 0 };
+        sx = 0; dragging = false;
+      }
+      over.addEventListener('pointerup', end); over.addEventListener('pointercancel', end);
+    });
   }
   function openFromBoard(g) {
     S.form = { name: g.client, shootDate: g.day, team: g.people.slice(), basedOn: '', err: '', board: g.keys.join(',') };
@@ -797,6 +823,7 @@
     else if (S.view === 'kit') html = renderKitEdit();
     else if (S.view === 'checkplan') html = renderCheckPlan();
     app.innerHTML = html;
+    bindCardSwipes();
     if (keepSheet !== true || !S.sheet) renderSheet();
     positionToast();
   }
