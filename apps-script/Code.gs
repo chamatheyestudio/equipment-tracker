@@ -1701,7 +1701,8 @@ function checkReportSimple(c, m, d, n, T) {
 }
 
 /** The check report PDF in the 13 Dec look: violet codes, grey names, the answer first, problems near the top, then every item. Rows never split across pages. */
-var REPORT_LOOK = { text: '#444444', name: '#9A9A9A', title: '#9A9A9A', muted: '#666666', line: '#3A3A3A', violet: '#6A5AB0', red: '#A8344F', yellow: '#A38B1E', green: '#2E8A57', dark: '#444444' };
+// Google's PDF maker prints colours much darker, so these are the app's own dark-theme colours, which come out like the 13 Dec report
+var REPORT_LOOK = { text: '#9A9DA8', name: '#F5F6FA', title: '#F5F6FA', muted: '#9A9DA8', line: '#262935', violet: '#9D8CFF', red: '#FF5C7A', yellow: '#FFD43B', green: '#3DDC84', dark: '#9A9DA8' };
 function checkReportClassic(c, m, d, n) {
   var L = REPORT_LOOK, F = 'font-family:Helvetica,Arial,sans-serif;';
   var num = function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); };
