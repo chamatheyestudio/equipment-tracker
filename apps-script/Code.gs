@@ -233,8 +233,8 @@ function doPost(e) {
   }
 }
 
-/** Every email starts with [ES Gear] so it can be filtered in Gmail. */
-var MAIL_TAG = '[ES Gear] ';
+/** Every email starts with [ES Loadout] so it can be filtered in Gmail. */
+var MAIL_TAG = '[ES Loadout] ';
 function sendMail(o) {
   if (o.subject && String(o.subject).indexOf(MAIL_TAG) !== 0) o.subject = MAIL_TAG + o.subject;
   return MailApp.sendEmail(o);
