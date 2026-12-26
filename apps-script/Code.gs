@@ -18,7 +18,7 @@ var COLS = {
   Sessions: ['SessionID', 'ShootName', 'ShootDate', 'ReturnDate', 'BasedOn', 'PackedBy', 'Team', 'Phase', 'Created',
     'PackedAt', 'ClosedAt', 'ClosedBy', 'SendReport', 'ReportSent', 'ReminderSent', 'CheckStartedAt', 'SnoozeUntil', 'ReportUrl', 'Board', 'PackDone', 'UpdateSentAt'],
   Scans: ['ScanID', 'Timestamp', 'Item', 'Session', 'Direction', 'ScannedBy', 'Damaged', 'Note', 'ClientID', 'Method'],
-  Kits: ['KitID', 'Name', 'Items', 'UpdatedBy', 'UpdatedAt'],
+  Kits: ['KitID', 'Name', 'Items', 'UpdatedBy', 'UpdatedAt', 'Auto'],
   Checks: ['CheckID', 'Date', 'People', 'Status', 'CreatedBy', 'CreatedAt', 'StartedAt', 'DoneAt', 'DoneBy', 'ReportUrl', 'NotifiedAt', 'ReminderSent', 'Counts', 'EscalatedAt']
 };
 
@@ -81,7 +81,14 @@ function ensureCols(ss, name, cols) {
 var _book = null;
 function book() { return _book || (_book = SpreadsheetApp.openById(prop('SHEET_ID'))); }
 
-function table(name) {
+/** Retired and duplicate items stay in the sheet for history but are gone from the app, packing and checks. */
+var GONE = { 'Retired': 1, 'Duplicate': 1 };
+function table(name, raw) {
+  var t = tableRaw(name);
+  if (name === 'Items' && !raw) t.rows = t.rows.filter(function (r) { return !GONE[String(r.Condition || '')]; });
+  return t;
+}
+function tableRaw(name) {
   var sh = book().getSheetByName(name);
   var values = sh.getDataRange().getValues();
   var head = values[0].map(String);
@@ -169,7 +176,7 @@ function requestCode(email) {
   var code = String(Math.floor(100000 + Math.random() * 900000));
   cache.put('code:' + email, sign(code + email), 600);
   cache.remove('tries:' + email);
-  MailApp.sendEmail({
+  sendMail({
     to: email,
     subject: 'Your Equipment Tracker code: ' + code,
     htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;color:#111">Hi ' + p.name +
@@ -226,6 +233,13 @@ function doPost(e) {
   }
 }
 
+/** Every email starts with [ES Gear] so it can be filtered in Gmail. */
+var MAIL_TAG = '[ES Gear] ';
+function sendMail(o) {
+  if (o.subject && String(o.subject).indexOf(MAIL_TAG) !== 0) o.subject = MAIL_TAG + o.subject;
+  return MailApp.sendEmail(o);
+}
+
 function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
 var ACTIONS = {
@@ -250,6 +264,11 @@ var ACTIONS = {
   finishCheck: finishCheck,
   saveCheckTo: saveCheckTo,
   checkReport: checkReport,
+  adminState: adminState,
+  addItem: addItem,
+  updateItems: updateItems,
+  markDuplicates: markDuplicates,
+  dupDismiss: dupDismiss,
   snooze: function (me, b) { var t = table('Sessions'); var s = findSession(t, b.sessionId); setCell(t, s, 'SnoozeUntil', new Date(Date.now() + 864e5)); return {}; }
 };
 
@@ -353,17 +372,107 @@ function buildState(me) {
   };
 }
 
+/* -------------------------------------------------------- admin portal */
+/** Desktop dashboard for admins: everything in one read, plus item edits. */
+var TAGS = ['OK', 'Damaged', 'Out of service', 'Not in use', 'Retired', 'Duplicate']; // OK shows as In use in the dashboard
+function adminOnly(me) { if (!me.isAdmin) throw new Error('Only an admin can use the dashboard.'); }
+
+function nextCode(rows) {
+  var max = 0;
+  rows.forEach(function (r) { var m = String(r.ItemID || '').match(/^ES(\d+)$/i); if (m) max = Math.max(max, Number(m[1])); });
+  var n = String(max + 1); while (n.length < 3) n = '0' + n;
+  return 'ES' + n;
+}
+
+function adminState(me) {
+  adminOnly(me);
+  var base = buildState(me), items = table('Items', true);
+  base.items = items.rows.filter(function (r) { return r.ItemID; }).map(function (r) {
+    return { id: norm(r.ItemID), name: r.Name, cat: r.Category, brand: r.Brand || '', cond: r.Condition || 'OK', notes: r.Notes || '',
+      status: r.Status || 'In', session: String(r.Session || ''), reprint: truthy(r.Reprint), lastSeen: iso(r.LastSeen), oldId: r.OldID || '' };
+  });
+  base.upcoming = boardRange(0, 30, 'board30');
+  base.nextCode = nextCode(items.rows);
+  base.dupOk = dupOkList();
+  base.cats = Object.keys(base.items.reduce(function (o, i) { if (i.cat) o[i.cat] = 1; return o; }, {})).sort();
+  return { state: base };
+}
+
+function addItem(me, b) {
+  adminOnly(me);
+  var items = table('Items', true), name = String(b.name || '').trim(), cat = String(b.cat || '').trim();
+  if (!name) return { ok: false, error: 'Give the item a name.' };
+  if (!cat) return { ok: false, error: 'Pick a category.' };
+  var n = Math.max(1, Math.min(20, Number(b.qty) || 1)), made = [];
+  for (var i = 0; i < n; i++) {
+    var id = nextCode(items.rows);
+    append(items, { ItemID: id, Name: name, Category: cat, Brand: String(b.brand || '').trim(), Condition: 'OK', Notes: String(b.notes || '').trim(), Status: 'In', Session: '', Reprint: true });
+    made.push(id);
+  }
+  return { ids: made };
+}
+
+function updateItems(me, b) {
+  adminOnly(me);
+  var items = table('Items', true), ids = (b.ids || []).map(norm), set = b.set || {}, done = 0;
+  if (set.cond && TAGS.indexOf(set.cond) === -1) return { ok: false, error: 'Unknown tag.' };
+  if (set.name !== undefined && !String(set.name).trim()) return { ok: false, error: 'The name cannot be empty.' };
+  items.rows.forEach(function (r) {
+    if (ids.indexOf(norm(r.ItemID)) === -1) return;
+    if (set.name !== undefined) setCell(items, r, 'Name', String(set.name).trim());
+    if (set.cat !== undefined) setCell(items, r, 'Category', String(set.cat).trim());
+    if (set.brand !== undefined) setCell(items, r, 'Brand', String(set.brand).trim());
+    if (set.notes !== undefined) setCell(items, r, 'Notes', String(set.notes).trim());
+    if (set.reprint !== undefined) setCell(items, r, 'Reprint', !!set.reprint);
+    if (set.cond !== undefined) {
+      setCell(items, r, 'Condition', set.cond);
+      // a retired item that was listed as missing is not missing any more
+      if (GONE[set.cond] && r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
+    }
+    done++;
+  });
+  return { updated: done };
+}
+
+/** Extra codes for one physical item: tagged Duplicate with a note pointing at the code that stays. */
+function markDuplicates(me, b) {
+  adminOnly(me);
+  var items = table('Items', true), keep = norm(b.keep), drop = (b.drop || []).map(norm).filter(function (k) { return k !== keep; });
+  if (!keep || !drop.length) return { ok: false, error: 'Pick the code to keep and at least one to remove.' };
+  var out = items.rows.filter(function (r) { return drop.indexOf(norm(r.ItemID)) > -1 && r.Status === 'Out'; })[0];
+  if (out) return { ok: false, error: norm(out.ItemID) + ' is out on a shoot. Check it back first.' };
+  items.rows.forEach(function (r) {
+    if (drop.indexOf(norm(r.ItemID)) === -1) return;
+    setCell(items, r, 'Condition', 'Duplicate');
+    setCell(items, r, 'Notes', 'Same item as ' + keep);
+    if (r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
+  });
+  return { removed: drop };
+}
+
+function dupOkList() { try { return JSON.parse(P().getProperty('DUP_OK') || '[]'); } catch (e) { return []; } }
+/** "These are separate items": the group stops showing as a possible duplicate. */
+function dupDismiss(me, b) {
+  adminOnly(me);
+  var l = dupOkList(), k = String(b.key || '').toLowerCase();
+  if (k && l.indexOf(k) === -1) l.push(k);
+  P().setProperty('DUP_OK', JSON.stringify(l));
+  return { dupOk: l };
+}
+
 /* ---------------------------------------------------------------- kits */
 /** Named setups (FX3 kit, Interview lights): a list of item IDs the team picks when starting a shoot. */
 function kitTable() {
   if (!book().getSheetByName('Kits')) ensureCols(book(), 'Kits', COLS.Kits);
-  return table('Kits');
+  var t = table('Kits');
+  if (t.idx.Auto === undefined) { ensureCols(book(), 'Kits', COLS.Kits); t = table('Kits'); }
+  return t;
 }
 function kitList() {
   try {
     if (!book().getSheetByName('Kits')) return [];
     return table('Kits').rows.filter(function (r) { return r.KitID && r.Name; }).map(function (r) {
-      return { id: String(r.KitID), name: String(r.Name), items: String(r.Items || '').split(',').map(norm).filter(String), updatedBy: r.UpdatedBy || '', updatedAt: iso(r.UpdatedAt) };
+      return { id: String(r.KitID), name: String(r.Name), items: String(r.Items || '').split(',').map(norm).filter(String), auto: truthy(r.Auto), updatedBy: r.UpdatedBy || '', updatedAt: iso(r.UpdatedAt) };
     }).sort(function (a, b) { return a.name.localeCompare(b.name); });
   } catch (e) { return []; }
 }
@@ -374,6 +483,8 @@ function saveKit(me, b) {
   var t = kitTable();
   var row = t.rows.filter(function (r) { return String(r.KitID) === String(b.id); })[0];
   var vals = { KitID: b.id, Name: name, Items: ids.join(','), UpdatedBy: me.email, UpdatedAt: new Date() };
+  // only the dashboard sends auto; saving from the app keeps what was set
+  if (b.auto !== undefined) vals.Auto = !!b.auto;
   if (row) Object.keys(vals).forEach(function (k) { setCell(t, row, k, vals[k]); });
   else t.sh.appendRow(t.head.map(function (h) { return vals[h] !== undefined ? vals[h] : ''; }));
   return {};
@@ -415,8 +526,11 @@ function sessionsWith(col) {
 }
 
 /** Shoots planned on the Photo Video Board for today and tomorrow. Read only. Grouped by client and day. */
-function boardShoots() {
-  var cache = CacheService.getScriptCache(), hit = cache.get('board3');
+function boardShoots() { return boardRange(-3, 1, 'board3'); }
+
+/** Board shoots from today+fromDays to today+toDays, grouped by day and client. */
+function boardRange(fromDays, toDays, cacheKey) {
+  var cache = CacheService.getScriptCache(), hit = cache.get(cacheKey);
   if (hit) { try { return JSON.parse(hit); } catch (e) { } }
   try {
     var ss = SpreadsheetApp.openById(CLIENTS_SHEET);
@@ -425,7 +539,7 @@ function boardShoots() {
       return v.slice(1).map(function (r) { var o = {}; h.forEach(function (k, i) { o[k] = r[i]; }); return o; });
     };
     var day = function (x) { return x instanceof Date ? dateOnly(x) : String(x || '').trim().slice(0, 10); };
-    var today = dateOnly(new Date()), tomorrow = dateOnly(new Date(Date.now() + 864e5)), from = dateOnly(new Date(Date.now() - 3 * 864e5));
+    var today = dateOnly(new Date()), tomorrow = dateOnly(new Date(Date.now() + toDays * 864e5)), from = dateOnly(new Date(Date.now() + fromDays * 864e5));
     var banks = {}, mails = {}, team = {};
     rows('Banks').forEach(function (r) { if (r.ID) banks[String(r.ID)] = r; });
     rows('People').forEach(function (r) { if (r.Name && r.Email) mails[String(r.Name).trim().toLowerCase()] = String(r.Email).trim().toLowerCase(); });
@@ -453,7 +567,7 @@ function boardShoots() {
       delete g.kinds;
       return g;
     }).sort(function (a, z) { return (a.day + a.client).localeCompare(z.day + z.client); });
-    cache.put('board3', JSON.stringify(out), 60);
+    cache.put(cacheKey, JSON.stringify(out), 60);
     return out;
   } catch (e) { console.error(e); return []; }
 }
@@ -494,7 +608,7 @@ function scanItem(me, b) {
   var sid = String(s.SessionID);
   var label = code + ' ' + it.Name;
   if (s.Phase === 'Closed') return { result: 'closed' };
-  var method = b.typed ? 'Typed: ' + String(b.reason || 'No reason given').slice(0, 60) : 'Scanned';
+  var method = b.typed ? 'Typed: ' + String(b.reason || 'No reason given').slice(0, 60) : b.kit ? 'Kit: ' + String(b.kit).slice(0, 60) : 'Scanned';
 
   if (b.mode === 'pack') {
     if (String(it.Condition) === 'Out of service') return { result: 'oos', item: code, label: label };
@@ -615,7 +729,7 @@ function sendLateItems(st, s, scans, me) {
   setCell(st, s, 'UpdateSentAt', new Date());
   try {
     var e = packedEmailHtml(s, itemMap(table('Items')), { packed: late, typed: sum.typed }, me, null, 'ADDED AFTER PACKING');
-    MailApp.sendEmail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Added after packing · ' + s.ShootName + ' · ' + e.count + (e.count === 1 ? ' item' : ' items'), htmlBody: e.html, name: 'EyeStudio Equipment Tracker' });
+    sendMail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Added after packing · ' + s.ShootName + ' · ' + e.count + (e.count === 1 ? ' item' : ' items'), htmlBody: e.html, name: 'EyeStudio Equipment Tracker' });
   } catch (x) { console.error(x); }
 }
 
@@ -688,14 +802,14 @@ function sendReport(s, items, scans) {
     .setName(dateOnly(s.ShootDate) + ' ' + s.ShootName + ' report.pdf');
   var file = DriveApp.getFolderById(prop('REPORTS_FOLDER')).createFile(pdf);
   var subject = (missing.length ? missing.length + ' missing · ' : 'All back · ') + s.ShootName;
-  MailApp.sendEmail({
+  sendMail({
     to: ADMIN_EMAIL, cc: teamCc(s), subject: subject, htmlBody: html, attachments: [pdf], name: 'EyeStudio Equipment Tracker'
   });
   return file.getUrl();
 }
 
 function notifyFound(it, me) {
-  MailApp.sendEmail({
+  sendMail({
     to: ADMIN_EMAIL, subject: 'Found: ' + norm(it.ItemID) + ' ' + it.Name,
     htmlBody: '<div style="font-family:Arial,sans-serif">' + esc(nameOf(me.email)) + ' just scanned <b>' + esc(norm(it.ItemID) + ' ' + it.Name) + '</b>, which was marked missing. It is now back in.</div>',
     name: 'EyeStudio Equipment Tracker'
@@ -726,7 +840,7 @@ function hourly() {
     var count = Object.keys(sum.packed).length - Object.keys(sum.back).length;
     if (count <= 0 && s.Phase === 'Packing') return;
     var link = (prop('API_URL') || ScriptApp.getService().getUrl()) + '?a=snooze&s=' + encodeURIComponent(s.SessionID) + '&sig=' + sign('snooze' + s.SessionID);
-    MailApp.sendEmail({
+    sendMail({
       to: ADMIN_EMAIL, cc: teamCc(s), name: 'EyeStudio Equipment Tracker',
       subject: 'Not checked back yet · ' + s.ShootName,
       htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px">' + count + ' items from <b>' + esc(s.ShootName) + '</b> are still out.<br><br>' +
@@ -969,7 +1083,7 @@ function reportHtml(s, m, sum, T, forPdf) {
 
 function sendPackedEmail(s, items, scans, me) {
   var e = packedEmailHtml(s, itemMap(items), sessionSummary(s, scans), me);
-  MailApp.sendEmail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Gear out · ' + s.ShootName + ' · ' + e.count + ' items', htmlBody: e.html, name: 'EyeStudio Equipment Tracker' });
+  sendMail({ to: ADMIN_EMAIL, cc: teamCc(s), subject: 'Gear out · ' + s.ShootName + ' · ' + e.count + ' items', htmlBody: e.html, name: 'EyeStudio Equipment Tracker' });
 }
 
 /* ------------------------------------------------------- weekly equipment check */
@@ -1293,25 +1407,25 @@ function sendCheckPlanned(c, me, was) {
   // the admin team is copied, so a reply all with the report reaches everyone
   var cc = testMode() ? [] : checkTo().filter(function (e) { return ppl.indexOf(e) === -1; });
   if (cc.length) mail.cc = cc.join(',');
-  MailApp.sendEmail(mail);
+  sendMail(mail);
 }
 function sendCheckCancelled(c, me) {
   var T = MAIL_DARK, inner = mailHead(T, 'EQUIPMENT CHECK · CANCELLED', T.muted, dayLabel(c.Date), 'The check planned for ' + esc(dayLabel(c.Date)) + ' is off. You will get a new email when the next one is planned.') +
     checkFoot(T, 'Cancelled by ' + esc(nameOf(me.email)) + ' · EyeStudio Equipment Tracker');
-  MailApp.sendEmail({ to: checkPeopleTo(c), subject: 'Cancelled: equipment check · ' + dayLabel(c.Date), htmlBody: mailShell(T, inner), name: 'EyeStudio Equipment Tracker' });
+  sendMail({ to: checkPeopleTo(c), subject: 'Cancelled: equipment check · ' + dayLabel(c.Date), htmlBody: mailShell(T, inner), name: 'EyeStudio Equipment Tracker' });
 }
 function sendCheckToday(c) {
   var T = MAIL_DARK, ppl = emailsOf(c.People);
   var inner = mailHead(T, 'TODAY', T.violet, 'Equipment check', esc(namesOf(ppl)) + ', the equipment check is today.') +
     checkNote(T, 'Open the Equipment Tracker and tap <b style="color:' + T.text + '">Start check</b> on the Check tab.') + checkFoot(T, 'EyeStudio Equipment Tracker');
-  MailApp.sendEmail({ to: checkPeopleTo(c), subject: 'Today: equipment check · ' + namesOf(ppl), htmlBody: mailShell(T, inner, 'The equipment check is today.'), name: 'EyeStudio Equipment Tracker' });
+  sendMail({ to: checkPeopleTo(c), subject: 'Today: equipment check · ' + namesOf(ppl), htmlBody: mailShell(T, inner, 'The equipment check is today.'), name: 'EyeStudio Equipment Tracker' });
 }
 function sendCheckReminder(c) {
   var T = MAIL_DARK, p = checkProgress(c), started = p.seen > 0;
   var inner = mailHead(T, 'NOT FINISHED YET', T.yellow, 'Equipment check', esc(dayLabel(c.Date)) + ' · ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
     (started ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started yet.')) +
     checkNote(T, 'Open the Equipment Tracker and tap <b style="color:' + T.text + '">' + (started ? 'Continue check' : 'Start check') + '</b>. Everything scanned so far is saved.') + checkFoot(T, 'EyeStudio Equipment Tracker');
-  MailApp.sendEmail({ to: checkPeopleTo(c), subject: 'Not finished yet · equipment check · ' + (started ? p.left + ' to go' : 'not started'), htmlBody: mailShell(T, inner, started ? p.left + ' items still to check.' : 'The check has not started yet.'), name: 'EyeStudio Equipment Tracker' });
+  sendMail({ to: checkPeopleTo(c), subject: 'Not finished yet · equipment check · ' + (started ? p.left + ' to go' : 'not started'), htmlBody: mailShell(T, inner, started ? p.left + ' items still to check.' : 'The check has not started yet.'), name: 'EyeStudio Equipment Tracker' });
 }
 
 function sendCheckStuck(c) {
@@ -1319,7 +1433,7 @@ function sendCheckStuck(c) {
   var inner = mailHead(T, 'CHECK NOT FINISHED', T.red, 'Equipment check', esc(dayLabel(c.Date)) + ' \u00b7 ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
     (p.seen ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started.') + ' Reminders to them have stopped.') +
     checkNote(T, 'Finish it, move it to another day, or cancel it from the Check tab.') + checkFoot(T, 'EyeStudio Equipment Tracker');
-  MailApp.sendEmail({ to: ADMIN_EMAIL, subject: 'Equipment check from ' + dayLabel(c.Date) + ' is not finished', htmlBody: mailShell(T, inner, 'The check is three days late.'), name: 'EyeStudio Equipment Tracker' });
+  sendMail({ to: ADMIN_EMAIL, subject: 'Equipment check from ' + dayLabel(c.Date) + ' is not finished', htmlBody: mailShell(T, inner, 'The check is three days late.'), name: 'EyeStudio Equipment Tracker' });
 }
 
 /** Hourly: morning email on the day (if it was planned on an earlier day), and a reminder from 6 pm each day until it is finished. */

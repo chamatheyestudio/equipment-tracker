@@ -336,7 +336,7 @@
         m.kits = m.kits || [];
         var kk = m.kits.filter(function (x) { return x.id === b.id; })[0];
         if (!kk) { kk = { id: b.id }; m.kits.push(kk); }
-        kk.name = b.name; kk.items = (b.items || []).slice(); kk.updatedBy = op.by; kk.updatedAt = op.at;
+        kk.name = b.name; kk.items = (b.items || []).slice(); if (b.auto !== undefined) kk.auto = !!b.auto; kk.updatedBy = op.by; kk.updatedAt = op.at;
         m.kits.sort(function (a, c) { return a.name.localeCompare(c.name); });
         break;
       }
@@ -548,9 +548,31 @@
     haptic(); feedback('good');
     enqueue({ type: 'scan', body: { sessionId: s.id, itemId: t.code, mode: mode, clientId: uid(), typed: true, reason: t.reason } });
     S.sheet = null; renderSheet();
+    var kitTyped = mode === 'pack' ? addKitPartners(s, t.code) : [];
     if (action === 'damaged' && mode === 'check') { openDamaged(s.id, t.code); renderScanPanel(); return; }
-    toast({ title: t.code + ' typed in', sub: (r.item.name || '') + (/sticker/i.test(t.reason) ? ' \u00b7 on the reprint list' : ''), kind: 'warn', ms: 3000 });
+    toast({ title: t.code + ' typed in', sub: kitTyped.length ? kitNote(kitTyped) : (r.item.name || '') + (/sticker/i.test(t.reason) ? ' \u00b7 on the reprint list' : ''), kind: 'warn', ms: 3000 });
     renderScanPanel();
+  }
+
+  /* Kits set to add together: scanning one item while packing adds the rest of the kit too. */
+  function addKitPartners(s, code) {
+    var added = [];
+    ((S.model && S.model.kits) || []).forEach(function (k) {
+      if (!k.auto || k.items.indexOf(code) === -1) return;
+      k.items.forEach(function (x) {
+        if (x === code || added.some(function (a) { return a.code === x; })) return;
+        var r = localScan('pack', s, x);
+        if (r.result !== 'added') return;
+        enqueue({ type: 'scan', body: { sessionId: s.id, itemId: x, mode: 'pack', clientId: uid(), kit: k.name } });
+        Cam.seen[x] = Date.now();
+        added.push({ code: x, kit: k.name });
+      });
+    });
+    return added;
+  }
+  function kitNote(added) {
+    if (!added.length) return '';
+    return 'Also added ' + added.map(function (a) { return a.code; }).join(', ') + ' from the ' + added[0].kit + (/kit$/i.test(added[0].kit) ? '' : ' kit');
   }
 
   function confirmScan(action) {
@@ -572,7 +594,8 @@
     Cam.seen[c.code] = Date.now(); Cam.recent[c.code] = Date.now();
     enqueue({ type: 'scan', body: { sessionId: s.id, itemId: c.code, mode: c.mode, clientId: uid() } });
     if (c.mode === 'pack') {
-      toast({ title: c.code + ' added', sub: it.name, ms: 1800 });
+      var kitAdded = addKitPartners(s, c.code);
+      toast({ title: c.code + ' added', sub: kitAdded.length ? kitNote(kitAdded) : it.name, ms: kitAdded.length ? 3500 : 1800 });
     } else if (action === 'damaged') {
       openDamaged(s.id, c.code);
     } else if (c.result === 'back') {
@@ -679,7 +702,7 @@
     return fromKits.concat(Object.keys(best).map(function (b) {
       var units = S.model.items.filter(function (i) { return String(i.name || '').trim().toLowerCase() === b; });
       if (!units.length || GW_SKIP[units[0].cat]) return null;
-      var free = units.filter(function (i) { return i.status === 'In' && i.cond !== 'Out of service'; });
+      var free = units.filter(function (i) { return i.status === 'In' && i.cond !== 'Out of service' && i.cond !== 'Not in use'; });
       if (!free.length) return null;
       return { name: units[0].name, ids: free.map(function (i) { return i.id; }), withId: best[b].withId, times: best[b].times, of: best[b].of, score: best[b].score };
     }).filter(function (g) { return g && planned.indexOf(g.ids[0]) === -1; }).sort(function (a, b) { return b.score - a.score || b.times - a.times; })).slice(0, 6);
@@ -1010,7 +1033,7 @@
     Object.keys(byCat).sort(function (a, b) { return catRank(a) - catRank(b); }).forEach(function (c) {
       var arr = byCat[c].sort(function (a, b) { return a.id.localeCompare(b.id, undefined, { numeric: true }); });
       h += '<p class="sec">' + esc(CAT_PLURAL[c] || c) + ' · ' + arr.length + '</p><div class="group">' + arr.map(function (i) {
-        var st = i.reprint && f.items === 'reprint' ? chip('Reprint', 'y') : i.cond === 'Out of service' ? chip('Out of service', 'grey') : i.status === 'Out' ? chip('Out', 'y') : i.status === 'Missing' ? chip('Missing', 'red') : i.cond === 'Damaged' ? chip('Damaged', 'red') : chip('In', 'grey');
+        var st = i.reprint && f.items === 'reprint' ? chip('Reprint', 'y') : i.cond === 'Out of service' ? chip('Out of service', 'grey') : i.cond === 'Not in use' ? chip('Not in use', 'grey') : i.status === 'Out' ? chip('Out', 'y') : i.status === 'Missing' ? chip('Missing', 'red') : i.cond === 'Damaged' ? chip('Damaged', 'red') : chip('In', 'grey');
         var s = i.session ? sess(m, i.session) : null;
         return '<div class="row"><span class="id">' + esc(i.id) + '</span><div class="grow"><p' + (i.cond === 'Out of service' ? ' style="color:#8A8D99"' : '') + '>' + esc(i.name) + '</p>' +
           (i.status !== 'In' && (s || lastOnLabel(i)) ? '<p class="sub">' + esc(s ? s.name : lastOnLabel(i)) + '</p>' : '') + '</div>' + st + '</div>';
