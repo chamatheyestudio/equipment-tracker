@@ -336,7 +336,8 @@
       '<select class="sel" data-f="cat"><option value="">All categories</option>' + cats.map(function (c) { return '<option' + (S.f.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
       '<select class="sel" data-f="status"><option value="">Anywhere</option>' + ['In', 'Out', 'Missing'].map(function (c) { return '<option value="' + c + '"' + (S.f.status === c ? ' selected' : '') + '>' + (c === 'In' ? 'In the office' : c === 'Out' ? 'Out on a shoot' : 'Missing') + '</option>'; }).join('') + '</select></div>' +
       '<div class="toolbar"><div class="seg">' + segs.map(function (x) { return '<button class="' + (S.f.tag === x[0] ? 'on' : '') + '" data-tagf="' + esc(x[0]) + '">' + esc(x[1]) + '<i>' + x[2] + '</i></button>'; }).join('') + '</div>' +
-      '<button class="tog' + (S.f.sticker ? ' on' : '') + '" data-act="sticker-f">' + ic('qr', 15) + 'Needs sticker<i>' + nSticker + '</i></button></div>' +
+      '<button class="tog' + (S.f.sticker ? ' on' : '') + '" data-act="sticker-f">' + ic('qr', 15) + 'Needs sticker<i>' + nSticker + '</i></button>' +
+      (S.f.tag !== 'active' || S.f.cat || S.f.status || S.f.sticker || S.q ? '<button class="btn ghost" data-act="clear-filters">' + ic('x', 15, 2.4) + 'Show All Items</button>' : '') + '</div>' +
       (S.f.sticker ? '<p class="muted small" style="margin:-4px 2px 14px">New items and items typed in because the sticker was lost or broken. Select them, print, then tap Stickers Done.</p>' : '') +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="chk"><span class="cb' + head + '" data-pick="all">' + (head === ' on' ? ic('check', 13, 3) : head ? ic('minus', 13, 3) : '') + '</span></th>' +
       '<th class="sortable" data-sort="id" style="width:90px">Code</th><th class="sortable" data-sort="name">Name</th><th class="sortable" data-sort="cat" style="width:150px">Category</th><th style="width:140px">Tag</th><th style="width:240px">Where</th></tr></thead><tbody>' +
@@ -578,7 +579,7 @@
   document.addEventListener('click', function (e) {
     var t = e.target;
     if (t.closest('[data-stop]')) return;
-    var g = t.closest('[data-go]'); if (g) { if (g.dataset.shootf2) S.shootF = g.dataset.shootf2; return go(g.dataset.go); }
+    var g = t.closest('[data-go]'); if (g) { if (g.dataset.shootf2) S.shootF = g.dataset.shootf2; if (g.classList.contains('nav') && g.dataset.go === 'equipment') { S.f = { tag: 'active', cat: '', status: '', sticker: false }; S.q = ''; } return go(g.dataset.go); }
     var fl = t.closest('[data-filter]'); if (fl) { S.f = { tag: 'active', cat: '', status: fl.dataset.filter }; S.q = ''; return go('equipment'); }
     var sf = t.closest('[data-shootf]'); if (sf) { S.shootF = sf.dataset.shootf; return render(); }
     var tf = t.closest('[data-tagf]'); if (tf) { S.f.tag = tf.dataset.tagf; S.sel = {}; return render(); }
@@ -616,6 +617,7 @@
     if (x === 'add') return addModal();
     if (x === 'tag-menu') return $('#tagmenu').classList.toggle('open');
     if (x === 'clear-sel') { S.sel = {}; return render(); }
+    if (x === 'clear-filters') { S.f = { tag: 'active', cat: '', status: '', sticker: false }; S.q = ''; S.sel = {}; return render(); }
     if (x === 'sticker-f') { S.f.sticker = !S.f.sticker; S.sel = {}; return render(); }
     if (x === 'sticker-tog') return $('#f-sticker').classList.toggle('on');
     if (x === 'stickers-done') {
