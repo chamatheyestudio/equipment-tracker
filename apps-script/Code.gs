@@ -13,7 +13,7 @@ var TOKEN_DAYS = 365;
 var REMIND_AFTER_HOURS = 24;
 
 var COLS = {
-  Items: ['ItemID', 'Name', 'Category', 'Brand', 'Condition', 'Notes', 'Status', 'Session', 'LastSeen', 'Reprint'],
+  Items: ['ItemID', 'Name', 'Category', 'Brand', 'Condition', 'Notes', 'Status', 'Session', 'LastSeen', 'Reprint', 'Contents'],
   People: ['Email', 'Name', 'IsAdmin'],
   Sessions: ['SessionID', 'ShootName', 'ShootDate', 'ReturnDate', 'BasedOn', 'PackedBy', 'Team', 'Phase', 'Created',
     'PackedAt', 'ClosedAt', 'ClosedBy', 'SendReport', 'ReportSent', 'ReminderSent', 'CheckStartedAt', 'SnoozeUntil', 'ReportUrl', 'Board', 'PackDone', 'UpdateSentAt'],
@@ -361,7 +361,7 @@ function buildState(me) {
     me: me, now: new Date().toISOString(), testMode: testMode(),
     people: people(),
     items: items.rows.filter(function (r) { return r.ItemID; }).map(function (r) {
-      return { id: norm(r.ItemID), name: r.Name, cat: r.Category, cond: r.Condition || 'OK', status: r.Status || 'In', session: String(r.Session || ''), reprint: truthy(r.Reprint), lastSeen: iso(r.LastSeen) };
+      return { id: norm(r.ItemID), name: r.Name, cat: r.Category, cond: r.Condition || 'OK', status: r.Status || 'In', session: String(r.Session || ''), reprint: truthy(r.Reprint), lastSeen: iso(r.LastSeen), contents: String(r.Contents || '') };
     }),
     sessions: sessions,
     kits: kitList(),
@@ -378,6 +378,13 @@ function buildState(me) {
 var TAGS = ['OK', 'Damaged', 'Out of service', 'Not in use', 'Retired', 'Duplicate']; // OK shows as In use in the dashboard
 function adminOnly(me) { if (!me.isAdmin) throw new Error('Only an admin can use the dashboard.'); }
 
+/** Items with every column, for edits from the dashboard (adds the Contents column the first time). */
+function itemsForEdit() {
+  var t = table('Items', true);
+  if (t.idx.Contents === undefined) { ensureCols(book(), 'Items', COLS.Items); t = table('Items', true); }
+  return t;
+}
+
 function nextCode(rows) {
   var max = 0;
   rows.forEach(function (r) { var m = String(r.ItemID || '').match(/^ES(\d+)$/i); if (m) max = Math.max(max, Number(m[1])); });
@@ -390,7 +397,7 @@ function adminState(me) {
   var base = buildState(me), items = table('Items', true);
   base.items = items.rows.filter(function (r) { return r.ItemID; }).map(function (r) {
     return { id: norm(r.ItemID), name: r.Name, cat: r.Category, brand: r.Brand || '', cond: r.Condition || 'OK', notes: r.Notes || '',
-      status: r.Status || 'In', session: String(r.Session || ''), reprint: truthy(r.Reprint), lastSeen: iso(r.LastSeen), oldId: r.OldID || '' };
+      status: r.Status || 'In', session: String(r.Session || ''), reprint: truthy(r.Reprint), lastSeen: iso(r.LastSeen), oldId: r.OldID || '', contents: String(r.Contents || '') };
   });
   base.upcoming = boardRange(0, 30, 'board30');
   base.nextCode = nextCode(items.rows);
@@ -401,13 +408,13 @@ function adminState(me) {
 
 function addItem(me, b) {
   adminOnly(me);
-  var items = table('Items', true), name = String(b.name || '').trim(), cat = String(b.cat || '').trim();
+  var items = itemsForEdit(), name = String(b.name || '').trim(), cat = String(b.cat || '').trim();
   if (!name) return { ok: false, error: 'Give the item a name.' };
   if (!cat) return { ok: false, error: 'Pick a category.' };
   var n = Math.max(1, Math.min(20, Number(b.qty) || 1)), made = [];
   for (var i = 0; i < n; i++) {
     var id = nextCode(items.rows);
-    append(items, { ItemID: id, Name: name, Category: cat, Brand: String(b.brand || '').trim(), Condition: 'OK', Notes: String(b.notes || '').trim(), Status: 'In', Session: '', Reprint: true });
+    append(items, { ItemID: id, Name: name, Category: cat, Brand: String(b.brand || '').trim(), Condition: 'OK', Notes: String(b.notes || '').trim(), Status: 'In', Session: '', Reprint: true, Contents: String(b.contents || '').trim() });
     made.push(id);
   }
   return { ids: made };
@@ -415,7 +422,7 @@ function addItem(me, b) {
 
 function updateItems(me, b) {
   adminOnly(me);
-  var items = table('Items', true), ids = (b.ids || []).map(norm), set = b.set || {}, done = 0;
+  var items = itemsForEdit(), ids = (b.ids || []).map(norm), set = b.set || {}, done = 0;
   if (set.cond && TAGS.indexOf(set.cond) === -1) return { ok: false, error: 'Unknown tag.' };
   if (set.name !== undefined && !String(set.name).trim()) return { ok: false, error: 'The name cannot be empty.' };
   if (set.cond && GONE[set.cond]) {
@@ -429,6 +436,7 @@ function updateItems(me, b) {
     if (set.brand !== undefined) setCell(items, r, 'Brand', String(set.brand).trim());
     if (set.notes !== undefined) setCell(items, r, 'Notes', String(set.notes).trim());
     if (set.reprint !== undefined) setCell(items, r, 'Reprint', !!set.reprint);
+    if (set.contents !== undefined) setCell(items, r, 'Contents', String(set.contents).trim().slice(0, 500));
     if (set.cond !== undefined) {
       setCell(items, r, 'Condition', set.cond);
       // a retired item that was listed as missing is not missing any more
@@ -458,7 +466,7 @@ function markDuplicates(me, b) {
 /** Several codes that live together in one box become one item: the kept code gets the new name and a new sticker, the rest are hidden. */
 function combineItems(me, b) {
   adminOnly(me);
-  var items = table('Items', true), keep = norm(b.keep), drop = (b.drop || []).map(norm).filter(function (k) { return k && k !== keep; });
+  var items = itemsForEdit(), keep = norm(b.keep), drop = (b.drop || []).map(norm).filter(function (k) { return k && k !== keep; });
   var name = String(b.name || '').trim();
   if (!keep || !drop.length) return { ok: false, error: 'Pick at least two items to combine.' };
   if (!name) return { ok: false, error: 'Give the combined item a name.' };
@@ -471,6 +479,7 @@ function combineItems(me, b) {
       setCell(items, r, 'Name', name);
       setCell(items, r, 'Notes', ('Combines ' + drop.join(', ') + (r.Notes ? '. ' + r.Notes : '')).slice(0, 400));
       setCell(items, r, 'Reprint', true);
+      if (b.contents !== undefined) setCell(items, r, 'Contents', String(b.contents).trim().slice(0, 500));
       if (r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
     } else {
       setCell(items, r, 'Condition', 'Duplicate');

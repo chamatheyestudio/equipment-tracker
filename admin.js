@@ -219,7 +219,7 @@
       return '<div class="sec">' + esc(cat) + ' · ' + groups[cat].length + '</div><div class="group">' + groups[cat].sort(function (a, b) { return a.id.localeCompare(b.id); }).map(function (i) {
         var st = s.extra[i.id] && !s.packed[i.id] ? chip('Extra', 'v') : s.damaged[i.id] ? chip('Damaged', 'red') : s.back[i.id] ? chip('Back', 'g') : s.phase === 'Closed' ? chip('Missing', 'red') : s.phase === 'Checking' ? chip('Not back yet', 'dim') : '';
         var who = s.packed[i.id] ? nameOf(s.packed[i.id].by) : '';
-        return '<div class="li"><span class="code">' + esc(i.id) + '</span><div class="grow"><p>' + esc(i.name) + '</p>' + (who ? '<div class="sub">Packed by ' + esc(first(who)) + (s.typed[i.id] ? ' · typed in: ' + esc(s.typed[i.id].reason) : '') + '</div>' : '') + '</div>' + st + '</div>';
+        return '<div class="li"><span class="code">' + esc(i.id) + '</span><div class="grow"><p>' + esc(i.name) + '</p>' + (i.contents ? '<div class="sub">Inside: ' + esc(i.contents) + '</div>' : '') + (who ? '<div class="sub">Packed by ' + esc(first(who)) + (s.typed[i.id] ? ' · typed in: ' + esc(s.typed[i.id].reason) : '') + '</div>' : '') + '</div>' + st + '</div>';
       }).join('') + '</div>';
     }).join('');
     openDrawer('<div class="drawer-h"><div style="flex:1;min-width:0">' + phaseChip(s) + '<h2>' + esc(s.name) + '</h2></div><button class="icon-btn" data-act="close">' + ic('x') + '</button></div>' +
@@ -256,7 +256,7 @@
       if (f.cat && i.cat !== f.cat) return false;
       if (f.status && (i.status !== f.status || gone(i))) return false;
       if (f.sticker && (!i.reprint || gone(i))) return false;
-      if (q && (i.id + ' ' + i.name + ' ' + i.brand + ' ' + i.notes + ' ' + i.oldId).toLowerCase().indexOf(q) === -1) return false;
+      if (q && (i.id + ' ' + i.name + ' ' + i.brand + ' ' + i.notes + ' ' + i.oldId + ' ' + (i.contents || '')).toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
     var k = S.sort;
@@ -281,7 +281,7 @@
       var t = tagOf(i.cond), s = i.session && session(i.session);
       var st = gone(i) ? '' : i.status === 'Out' ? chip('Out', 'y') + (s ? ' <span class="muted small">' + esc(s.name) + '</span>' : '') : i.status === 'Missing' ? chip('Missing', 'red') : '<span class="muted small">In</span>';
       return '<tr data-item="' + esc(i.id) + '" class="' + (S.sel[i.id] ? 'sel ' : '') + (gone(i) ? 'gone' : '') + '"><td class="chk"><span class="cb' + (S.sel[i.id] ? ' on' : '') + '" data-pick="' + esc(i.id) + '">' + (S.sel[i.id] ? ic('check', 13, 3) : '') + '</span></td>' +
-        '<td><span class="code">' + esc(i.id) + '</span></td><td class="name">' + esc(i.name) + (i.reprint && !gone(i) ? ' <span class="chip y" style="margin-left:6px">Needs sticker</span>' : '') + (i.cond === 'Duplicate' ? ' <span class="faint small">' + esc(i.notes) + '</span>' : '') + '</td>' +
+        '<td><span class="code">' + esc(i.id) + '</span></td><td class="name">' + esc(i.name) + (i.reprint && !gone(i) ? ' <span class="chip y" style="margin-left:6px">Needs sticker</span>' : '') + (i.cond === 'Duplicate' ? ' <span class="faint small">' + esc(i.notes) + '</span>' : '') + (i.contents ? '<div class="inside">' + esc(i.contents) + '</div>' : '') + '</td>' +
         '<td class="muted">' + esc(i.cat) + '</td><td>' + (i.cond === 'OK' ? '<span class="faint small">In use</span>' : chip(t.l, t.c)) + '</td><td>' + st + '</td></tr>';
     }).join('');
     return '<div class="head"><div><h1>Equipment</h1><p>' + n.active + ' items in the list · next code ' + esc(S.d.nextCode) + '</p></div>' +
@@ -316,6 +316,7 @@
       '<div class="sec">Details</div>' +
       '<div class="field"><label for="f-name">Name</label><input class="inp" id="f-name" value="' + esc(i.name) + '"></div>' +
       '<div class="field"><label for="f-cat">Category</label><select class="inp sel" id="f-cat">' + cats.map(function (c) { return '<option' + (i.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="f-inside">What\u2019s inside</label><textarea class="inp" id="f-inside" placeholder="e.g. 3 LED panels, 3 power cables">' + esc(i.contents || '') + '</textarea></div>' +
       '<div class="field"><label for="f-brand">Brand</label><input class="inp" id="f-brand" value="' + esc(i.brand) + '"></div>' +
       '<div class="field"><label for="f-notes">Notes</label><textarea class="inp" id="f-notes">' + esc(i.notes) + '</textarea></div>' +
       '<div class="sec">Tag</div><div class="tags" id="f-tags">' + TAGS.map(function (t) { return '<button class="tag-opt' + (i.cond === t.k ? ' on' : '') + '" data-pickt="' + esc(t.k) + '"><i class="sw" style="width:9px;height:9px;border-radius:5px;background:' + t.sw + '"></i>' + esc(t.l) + '</button>'; }).join('') +
@@ -372,18 +373,20 @@
     if (list.length < 2) return;
     var base = String(list[0].name || '').trim();
     var same = list.every(function (i) { return String(i.name).trim().toLowerCase() === base.toLowerCase(); });
-    S.combine = { ids: list.map(function (i) { return i.id; }), keep: list[0].id, name: same ? base + ' (set of ' + list.length + ')' : base };
+    var inside = same ? list.length + ' \u00d7 ' + base : list.map(function (i) { return i.name; }).join(', ');
+    S.combine = { ids: list.map(function (i) { return i.id; }), keep: list[0].id, name: same ? base + ' (set of ' + list.length + ')' : base, contents: inside };
     drawCombine();
     setTimeout(function () { var n = $('#c-name'); n.focus(); n.select(); }, 30);
   }
   function drawCombine() {
-    var f = S.combine, nm = $('#c-name'); if (nm) f.name = nm.value;
+    var f = S.combine, nm = $('#c-name'); if (nm) f.name = nm.value; var ins = $('#c-inside'); if (ins) f.contents = ins.value;
     $('#modal').innerHTML = '<div class="modal-bg" data-act="nudge"><div class="modal wide" role="dialog" aria-label="Combine items"><h2>Combine Into One</h2><p class="lead">For gear that lives together in one box. It becomes one item with one QR code for the box.</p>' +
       '<div class="field"><label>Code to keep</label><div class="keep-list">' + f.ids.map(function (id) {
         var i = item(id), on = f.keep === id;
         return '<button class="keep-opt' + (on ? ' on' : '') + '" data-act="combine-keep" data-id="' + esc(id) + '"><span class="code">' + esc(id) + '</span><span class="grow">' + esc(i.name) + '</span><span class="small ' + (on ? '' : 'faint') + '">' + (on ? 'Keeps this code' : 'Removed') + '</span></button>';
       }).join('') + '</div></div>' +
       '<div class="field"><label for="c-name">Name for the box</label><input class="inp" id="c-name" value="' + esc(f.name) + '"></div>' +
+      '<div class="field"><label for="c-inside">What\u2019s inside</label><textarea class="inp" id="c-inside">' + esc(f.contents || '') + '</textarea></div>' +
       '<p class="muted small" style="margin:-4px 0 14px">' + esc(f.keep) + ' goes on the Needs sticker list so you can print one code for the box. Kits that used the other codes switch to ' + esc(f.keep) + '.</p>' +
       '<p class="err" id="c-err" hidden></p><div class="foot"><button class="btn ghost" data-act="modal-close">Go Back</button><button class="btn y" data-act="combine-save">Combine ' + f.ids.length + ' Into One</button></div></div></div>';
   }
@@ -431,6 +434,7 @@
       '<div class="row2"><div class="field"><label for="m-cat">Category</label><select class="inp sel" id="m-cat"><option value="">Pick one</option>' + cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
       '<div class="field"><label for="m-qty">How many</label><input class="inp" id="m-qty" type="number" min="1" max="20" value="1"></div></div>' +
       '<div class="field"><label for="m-brand">Brand</label><input class="inp" id="m-brand" placeholder="Optional"></div>' +
+      '<div class="field"><label for="m-inside">What\u2019s inside</label><input class="inp" id="m-inside" placeholder="Optional, e.g. 3 LED panels, 3 power cables"></div>' +
       '<p class="err" id="m-err" hidden></p><div class="foot"><button class="btn ghost" data-act="modal-close">Go Back</button><button class="btn y" data-act="add-save">Add Item</button></div></div></div>';
     setTimeout(function () { $('#m-name').focus(); }, 30);
   }
@@ -600,13 +604,13 @@
     if (x === 'print-one') return printLabels([a.dataset.id]);
     if (x === 'png') return downloadPng(a.dataset.id);
     if (x === 'save-item') {
-      var set = { name: $('#f-name').value, cat: $('#f-cat').value, brand: $('#f-brand').value, notes: $('#f-notes').value, cond: S.pickT, reprint: $('#f-sticker').classList.contains('on') };
+      var set = { name: $('#f-name').value, cat: $('#f-cat').value, brand: $('#f-brand').value, notes: $('#f-notes').value, cond: S.pickT, reprint: $('#f-sticker').classList.contains('on'), contents: $('#f-inside').value };
       if (!set.name.trim()) { $('#f-name').focus(); return toast('Give it a name', '', 'red'); }
       a.disabled = true; a.textContent = 'Saving…';
       return act('updateItems', { ids: [a.dataset.id], set: set }, function () { closeDrawer(); toast(a.dataset.id + ' saved', set.cond === 'Retired' ? 'Retired, hidden from the app' : ''); }).catch(function () { a.disabled = false; a.textContent = 'Save Changes'; });
     }
     if (x === 'add-save') {
-      var b = { name: $('#m-name').value.trim(), cat: $('#m-cat').value, qty: Number($('#m-qty').value) || 1, brand: $('#m-brand').value.trim() };
+      var b = { name: $('#m-name').value.trim(), cat: $('#m-cat').value, qty: Number($('#m-qty').value) || 1, brand: $('#m-brand').value.trim(), contents: $('#m-inside').value.trim() };
       var er = $('#m-err');
       if (!b.name || !b.cat) { er.hidden = false; er.textContent = !b.name ? 'Give the item a name.' : 'Pick a category.'; return; }
       a.disabled = true; a.textContent = 'Adding…';
@@ -626,13 +630,13 @@
     }
     if (x === 'combine-dup') { var gg = dupGroups().filter(function (z) { return z.key === a.dataset.key; })[0]; return combineModal(gg.items.map(function (i) { return i.id; })); }
     if (x === 'combine-sel') return combineModal(Object.keys(S.sel).filter(function (k) { return S.sel[k]; }));
-    if (x === 'combine-keep') { S.combine.name = $('#c-name').value; S.combine.keep = a.dataset.id; return drawCombine(); }
+    if (x === 'combine-keep') { S.combine.keep = a.dataset.id; return drawCombine(); }
     if (x === 'combine-save') {
-      var cf = S.combine; cf.name = $('#c-name').value.trim();
+      var cf = S.combine; cf.name = $('#c-name').value.trim(); cf.contents = $('#c-inside').value.trim();
       if (!cf.name) { var ce = $('#c-err'); ce.hidden = false; ce.textContent = 'Give the box a name.'; return; }
       a.disabled = true; a.textContent = 'Combining…';
       var drops = cf.ids.filter(function (i) { return i !== cf.keep; });
-      return act('combineItems', { keep: cf.keep, drop: drops, name: cf.name }, function () { $('#modal').innerHTML = ''; S.sel = {}; toast('Combined into ' + cf.keep, cf.name + ' · on the Needs sticker list', '', { label: 'Print QR', fn: function () { printLabels([cf.keep]); } }); })
+      return act('combineItems', { keep: cf.keep, drop: drops, name: cf.name, contents: cf.contents }, function () { $('#modal').innerHTML = ''; S.sel = {}; toast('Combined into ' + cf.keep, cf.name + ' · on the Needs sticker list', '', { label: 'Print QR', fn: function () { printLabels([cf.keep]); } }); })
         .catch(function (err) { a.disabled = false; a.textContent = 'Combine ' + cf.ids.length + ' Into One'; var ce = $('#c-err'); if (ce) { ce.hidden = false; ce.textContent = err.message; } });
     }
     if (x === 'dup-ok') { var dk = a.dataset.key; return act('dupDismiss', { key: dk }, function () { toast('Kept as separate items', 'Gone from this list', '', { label: 'Undo', fn: function () { act('dupDismiss', { key: dk, undo: true }); } }); }); }

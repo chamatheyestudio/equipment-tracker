@@ -1036,7 +1036,7 @@
       if (f.items === 'oos' && i.cond !== 'Out of service') return false;
       if (f.items === 'niu' && i.cond !== 'Not in use') return false;
       if (f.items !== 'all' && f.items !== 'oos' && f.items !== 'niu' && (i.status !== f.items || i.cond === 'Out of service')) return false;
-      if (q && (i.id + ' ' + i.name + ' ' + i.cat).toLowerCase().indexOf(q) === -1) return false;
+      if (q && (i.id + ' ' + i.name + ' ' + i.cat + ' ' + (i.contents || '')).toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
     var filt = [['all', 'All ' + n.all], ['In', 'In ' + (n.In || 0)], ['Out', 'Out ' + (n.Out || 0)]];
@@ -1058,6 +1058,7 @@
         var st = i.reprint && f.items === 'reprint' ? chip('Needs sticker', 'y') : i.cond === 'Out of service' ? chip('Out of service', 'grey') : i.cond === 'Not in use' ? chip('Not in use', 'o') : i.status === 'Out' ? chip('Out', 'y') : i.status === 'Missing' ? chip('Missing', 'red') : i.cond === 'Damaged' ? chip('Damaged', 'red') : chip('In', 'grey');
         var s = i.session ? sess(m, i.session) : null;
         return '<div class="row"><span class="id">' + esc(i.id) + '</span><div class="grow"><p' + (i.cond === 'Out of service' ? ' style="color:#8A8D99"' : '') + '>' + esc(i.name) + '</p>' +
+          (i.contents ? '<p class="sub">Inside: ' + esc(i.contents) + '</p>' : '') +
           (i.status !== 'In' && (s || lastOnLabel(i)) ? '<p class="sub">' + esc(s ? s.name : lastOnLabel(i)) + '</p>' : '') + '</div>' + st + '</div>';
       }).join('') + '</div>';
     });
@@ -1610,7 +1611,8 @@
         pk ? (sh.result === 'found' ? 'Found, it was missing' : 'Found') : (sh.result === 'back' ? 'Packed for this shoot' : (sh.otherName ? 'Extra, from ' + sh.otherName : 'Extra, not packed for this shoot'));
       root.innerHTML = '<div class="confirm glass" role="dialog" aria-label="Confirm scanned item">' +
         '<div style="display:flex;align-items:center;gap:12px"><span class="cf-id">' + esc(sh.code) + '</span><div style="flex:1;min-width:0"><p class="cf-name">' + esc(ci.name || '') + '</p>' +
-        '<p class="muted small" style="margin:2px 0 0">' + esc((CAT_PLURAL[ci.cat] ? ci.cat : (ci.cat || '')) + ' · ' + lead) + '</p></div>' +
+        '<p class="muted small" style="margin:2px 0 0">' + esc((CAT_PLURAL[ci.cat] ? ci.cat : (ci.cat || '')) + ' · ' + lead) + '</p>' +
+        (ci.contents ? '<p class="small" style="margin:6px 0 0;color:var(--text)"><span class="muted">Inside: </span>' + esc(ci.contents) + '</p>' : '') + '</div>' +
         '<button class="circ press" style="background:rgba(255,255,255,.08)" data-act="confirm-skip" aria-label="Skip this item">' + ic('x', 18) + '</button></div>' +
         '<div style="display:flex;gap:10px;margin-top:14px">' +
         (au ? '<button class="btn2 press" style="flex:0 0 38%;color:var(--red)" data-act="confirm-damaged">Problem</button><button class="cta press" style="flex:1" data-act="confirm-add">' + ic('check', 20, 2.6) + 'Checked</button>' :
