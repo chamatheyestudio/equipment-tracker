@@ -290,6 +290,8 @@ textarea.inp { height: 72px; padding: 10px 12px; resize: vertical; }
 .syncing::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--pack); margin: 0 5px 1px 0; animation: blink 1s ease-in-out infinite; }
 @keyframes blink { 50% { opacity: .25; } }
 
+.pill-n { background: var(--pack); color: #0B0C11; border-radius: 9px; padding: 1px 7px; font-size: 12px; font-weight: 700; margin-left: 2px; }
+
 /* what's inside */
 .inside { font-size: 12.5px; font-weight: 400; color: var(--muted); margin-top: 2px; }
 

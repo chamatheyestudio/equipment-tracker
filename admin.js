@@ -182,6 +182,7 @@
     $('#app').innerHTML = '<div class="shell"><aside class="side">' +
       '<div class="brand"><i>ES</i><div><b>Loadout</b><span>by EyeStudio</span></div></div>' +
       nav.map(function (n) { return '<button class="nav' + (S.page === n[0] ? ' on' : '') + '" data-go="' + n[0] + '">' + ic(n[2]) + n[1] + (n[3] !== '' ? '<span class="count">' + n[3] + '</span>' : '') + '</button>'; }).join('') +
+      '<button class="nav" data-act="cart">' + ic('qr') + 'Print List<span class="count" id="cartcount">' + (S.cart.length || '') + '</span></button>' +
       '<div class="side-foot">Signed in as <b>' + esc(first(S.me.name)) + '</b><br><span id="upd">' + syncText() + '</span> · <a href="./" style="color:var(--muted)">Open the app</a></div>' +
       '</aside><main class="main"><div class="page">' + main + '</div></main></div>' + bulkBar();
   }
@@ -331,7 +332,7 @@
         '<td class="muted">' + esc(i.cat) + '</td><td>' + (i.cond === 'OK' ? '<span class="faint small">In use</span>' : chip(t.l, t.c)) + '</td><td>' + st + '</td></tr>';
     }).join('');
     return '<div class="head"><div><h1>Equipment</h1><p>' + n.active + ' items in the list · next code ' + esc(S.d.nextCode) + '</p></div>' +
-      '<div class="acts"><button class="btn" data-act="print-all">' + ic('qr', 16) + 'Print QR Codes</button><button class="btn y" data-act="add">' + ic('plus', 16, 2.4) + 'Add Item</button></div></div>' +
+      '<div class="acts"><button class="btn" data-act="cart">' + ic('qr', 16) + 'Print List' + (S.cart.length ? ' <span class="pill-n">' + S.cart.length + '</span>' : '') + '</button><button class="btn y" data-act="add">' + ic('plus', 16, 2.4) + 'Add Item</button></div></div>' +
       '<div class="toolbar"><div class="search">' + ic('search', 16) + '<input id="q" placeholder="Search code, name or brand" value="' + esc(S.q) + '"></div>' +
       '<select class="sel" data-f="cat"><option value="">All categories</option>' + cats.map(function (c) { return '<option' + (S.f.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
       '<select class="sel" data-f="status"><option value="">Anywhere</option>' + ['In', 'Out', 'Missing'].map(function (c) { return '<option value="' + c + '"' + (S.f.status === c ? ' selected' : '') + '>' + (c === 'In' ? 'In the office' : c === 'Out' ? 'Out on a shoot' : 'Missing') + '</option>'; }).join('') + '</select></div>' +
@@ -349,7 +350,7 @@
     return '<div class="bulk' + (ids.length ? ' show' : '') + '"><b>' + ids.length + ' selected</b>' +
       '<div class="menu-wrap"><button class="btn" data-act="tag-menu">' + ic('tag', 16) + 'Set Tag</button><div class="menu" id="tagmenu">' +
       TAGS.map(function (t) { return '<button data-settag="' + esc(t.k) + '"><i class="sw" style="background:' + t.sw + '"></i><div>' + esc(t.l) + '<small>' + esc(t.d) + '</small></div></button>'; }).join('') + '</div></div>' +
-      '<button class="btn" data-act="print-sel">' + ic('qr', 16) + 'Print QR Codes</button>' + (ids.length > 1 ? '<button class="btn" data-act="combine-sel">' + ic('kit', 16) + 'Combine Into One</button>' : '') + (S.f.sticker ? '<button class="btn" data-act="stickers-done">' + ic('check', 16, 2.4) + 'Stickers Done</button>' : '') + '<button class="btn ghost" data-act="clear-sel">Clear</button></div>';
+      '<button class="btn" data-act="print-sel">' + ic('qr', 16) + 'Add to Print List</button>' + (ids.length > 1 ? '<button class="btn" data-act="combine-sel">' + ic('kit', 16) + 'Combine Into One</button>' : '') + (S.f.sticker ? '<button class="btn" data-act="stickers-done">' + ic('check', 16, 2.4) + 'Stickers Done</button>' : '') + '<button class="btn ghost" data-act="clear-sel">Clear</button></div>';
   }
 
   function itemDrawer(id) {
@@ -359,7 +360,7 @@
     var where = gone(i) ? 'Not in the app' : i.status === 'Out' ? 'Out on ' + (s ? s.name : 'a shoot') : i.status === 'Missing' ? 'Missing' + (s ? ', last on ' + s.name : '') : 'In the office';
     openDrawer('<div class="drawer-h"><div style="flex:1;min-width:0"><span class="code">' + esc(i.id) + '</span><h2>' + esc(i.name) + '</h2></div><button class="icon-btn" data-act="close">' + ic('x') + '</button></div>' +
       '<div class="drawer-b"><div class="qr-box"><img alt="QR code for ' + esc(i.id) + '" src="' + qrData(i.id, 6) + '"><div style="flex:1"><b>' + esc(i.id) + '</b><div class="muted small" style="margin:3px 0 10px">' + esc(where) + (i.lastSeen ? ' · last scanned ' + ago(i.lastSeen) : '') + '</div>' +
-      '<div style="display:flex;gap:8px"><button class="btn" data-act="png" data-id="' + esc(i.id) + '">' + ic('down', 16) + 'Download QR</button><button class="btn ghost" data-act="print-one" data-id="' + esc(i.id) + '">Print</button></div></div></div>' +
+      '<div style="display:flex;gap:8px"><button class="btn" data-act="png" data-id="' + esc(i.id) + '">' + ic('down', 16) + 'Download QR</button><button class="btn ghost" data-act="print-one" data-id="' + esc(i.id) + '">' + (S.cart.indexOf(i.id) > -1 ? 'On the Print List' : 'Add to Print List') + '</button></div></div></div>' +
       '<div class="sec">Details</div>' +
       '<div class="field"><label for="f-name">Name</label><input class="inp" id="f-name" value="' + esc(i.name) + '"></div>' +
       '<div class="field"><label for="f-cat">Category</label><select class="inp sel" id="f-cat">' + cats.map(function (c) { return '<option' + (i.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>' +
@@ -523,34 +524,75 @@
     return c.toDataURL('image/png');
   }
   function downloadPng(id) { var it = item(id); var a = document.createElement('a'); a.href = labelPng(it); a.download = it.id + ' QR.png'; a.click(); }
-  /** Opens a print sheet of stickers grouped by type, the same size and style as before. Print it or save it as a PDF. */
-  function printLabels(ids) {
-    var list = ids.map(item).filter(Boolean).sort(function (a, b) { return catRank(a.cat) - catRank(b.cat) || a.id.localeCompare(b.id); });
-    if (!list.length) return;
-    var w = window.open('', '_blank');
-    if (!w) { toast('Allow pop ups to print', 'The browser blocked the print window', 'red'); return; }
+  /* ------------------------------------------------------- print list */
+  // Codes waiting to be printed. Kept on this computer so you can add over time, then download one PDF.
+  S.cart = store.get('qrCart', []);
+  function saveCart() { store.set('qrCart', S.cart); var c = $('#cartcount'); if (c) c.textContent = S.cart.length || ''; }
+  function addToCart(ids) {
+    var added = 0;
+    ids.forEach(function (id) { var i = item(id); if (i && !gone(i) && S.cart.indexOf(id) === -1) { S.cart.push(id); added++; } });
+    saveCart(); render();
+    toast(added ? plural(added, 'code') + ' added to the print list' : 'Already on the print list', plural(S.cart.length, 'code') + ' waiting to print', '', { label: 'Open', fn: cartDrawer });
+  }
+  function cartDrawer() {
+    var list = S.cart.map(item).filter(function (i) { return i && !gone(i); });
+    if (list.length !== S.cart.length) { S.cart = list.map(function (i) { return i.id; }); saveCart(); }
     var groups = {};
-    list.forEach(function (i) { var k = i.cat || 'Other'; (groups[k] = groups[k] || []).push(i); });
+    list.forEach(function (i) { (groups[i.cat || 'Other'] = groups[i.cat || 'Other'] || []).push(i); });
     var body = Object.keys(groups).sort(function (a, b) { return catRank(a) - catRank(b); }).map(function (cat) {
-      var tiny = TINY[cat];
-      return '<h3>' + esc(cat) + ' &middot; ' + groups[cat].length + '</h3><div class="grid' + (tiny ? ' tiny' : '') + '">' + groups[cat].map(function (i) {
-        return '<div class="l"><div class="q">' + qrPath(i.id) + '</div><b>' + esc(i.id) + '</b></div>';
+      return '<div class="sec">' + esc(cat) + ' · ' + groups[cat].length + (TINY[cat] ? ' · small 9 mm' : '') + '</div><div class="group">' + groups[cat].sort(function (a, b) { return a.id.localeCompare(b.id); }).map(function (i) {
+        return '<div class="li"><span class="code">' + esc(i.id) + '</span><div class="grow"><p>' + esc(i.name) + '</p></div><button class="icon-btn" data-act="cart-del" data-id="' + esc(i.id) + '" title="Take off the list">' + ic('x', 16) + '</button></div>';
       }).join('') + '</div>';
     }).join('');
-    w.document.write('<!doctype html><html><head><title>QR labels &middot; ' + list.length + '</title><style>' +
-      '@page{size:A4;margin:10mm}*{box-sizing:border-box}body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
-      '.bar{padding:14px 0 18px;display:flex;gap:12px;align-items:center;font-size:14px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#111;color:#fff;cursor:pointer}' +
-      '.top{display:flex;justify-content:space-between;font-size:10pt;font-weight:700}.note{font-size:7pt;color:#595959;margin:1.2mm 0 3mm}' +
-      'h3{font-size:8pt;margin:0;padding:1.5mm 0 1mm;break-after:avoid}' +
-      '.grid{display:flex;flex-wrap:wrap;margin-bottom:2mm}' +
-      '.l{width:18mm;height:18.5mm;border:.3pt dashed #bfbfbf;margin:0 -.3pt -.3pt 0;display:flex;flex-direction:column;align-items:center;padding-top:3mm;break-inside:avoid}' +
-      '.q{width:12mm;height:12mm}.q svg{width:100%;height:100%;display:block}.l b{font-size:6.5pt;line-height:1;margin-top:.9mm;letter-spacing:.01em}' +
-      '.tiny .l{width:13.5mm;height:14mm;padding-top:2.25mm}.tiny .q{width:9mm;height:9mm}.tiny .l b{font-size:5pt;margin-top:.7mm}' +
-      '@media print{.bar{display:none}}</style></head><body><div class="bar"><b>' + list.length + ' QR ' + (list.length === 1 ? 'label' : 'labels') + '</b><button onclick="print()">Print or save as PDF</button><span style="color:#666">Print at 100%, not fit to page</span></div>' +
-      '<div class="top"><span>EyeStudio Equipment Tracker &middot; QR labels</span></div>' +
-      '<div class="note">Cut on the dotted lines. Stick the code flat, on a smooth spot. Leave the white border around it.</div>' + body + '</body></html>');
-    w.document.close();
+    openDrawer('<div class="drawer-h"><div style="flex:1"><h2 style="margin:0">Print List</h2><p class="muted small" style="margin:4px 0 0">' + plural(list.length, 'QR code') + ' · same size as your stickers</p></div><button class="icon-btn" data-act="close">' + ic('x') + '</button></div>' +
+      '<div class="drawer-b">' + (list.length ? '<div style="display:flex;gap:10px;margin-bottom:4px"><button class="btn y" data-act="cart-pdf">' + ic('down', 16) + 'Download PDF</button><button class="btn ghost" data-act="cart-clear">Clear List</button></div>' + body
+        : '<div class="empty">Nothing to print yet.<br>Tick items in Equipment and tap Add to Print List.</div>') + '</div>');
   }
+  /** One A4 PDF of stickers, grouped by type, same sizes as the first print run. */
+  function cartDrawerRefresh() { var d = $('.drawer'); if (!d) return; var keep = d.classList.contains('show'); cartDrawer(); if (keep) { $('.scrim').classList.add('show'); $('.drawer').classList.add('show'); } }
+  function cartPdf() {
+    var list = S.cart.map(item).filter(function (i) { return i && !gone(i); }).sort(function (a, b) { return catRank(a.cat) - catRank(b.cat) || a.id.localeCompare(b.id); });
+    if (!list.length) return;
+    var doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), W = 210, H = 297, M = 10, page = 1, y;
+    var header = function () {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0); doc.text('EyeStudio Loadout  ·  QR labels', M, M + 3);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.text('Page ' + page, W - M, M + 3, { align: 'right' });
+      doc.setFontSize(7); doc.setTextColor(90); doc.text('Cut on the dotted lines. Stick the code flat, on a smooth spot. Leave the white border around it.', M, M + 7.5);
+      doc.setTextColor(0); y = M + 12;
+    };
+    var newPage = function () { doc.addPage(); page++; header(); };
+    header();
+    var groups = [];
+    list.forEach(function (i) { var c = i.cat || 'Other', g = groups[groups.length - 1]; if (!g || g.cat !== c) groups.push(g = { cat: c, items: [] }); g.items.push(i); });
+    groups.forEach(function (g) {
+      var tiny = TINY[g.cat], cw = tiny ? 13.5 : 18, ch = tiny ? 14 : 18.5, qs = tiny ? 9 : 12, fs = tiny ? 5 : 6.5;
+      var cols = Math.floor((W - 2 * M) / cw), x0 = M;
+      if (y + 5 + ch > H - M) newPage();
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text(g.cat + '  ·  ' + g.items.length, M, y + 3.5); y += 5;
+      g.items.forEach(function (it, n) {
+        var col = n % cols;
+        if (n && col === 0) y += ch;
+        if (col === 0 && y + ch > H - M) { newPage(); doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text(g.cat + ' (continued)', M, y + 3.5); y += 5; }
+        var x = x0 + col * cw;
+        doc.setLineDashPattern([0.8, 1.2], 0); doc.setDrawColor(190); doc.setLineWidth(0.15); doc.rect(x, y, cw, ch);
+        doc.setLineDashPattern([], 0);
+        var q = qrMatrix(it.id), mods = q.getModuleCount(), m = qs / mods, pad = (cw - qs) / 2;
+        doc.setFillColor(0);
+        for (var r = 0; r < mods; r++) for (var c = 0; c < mods; c++) {
+          if (!q.isDark(r, c)) continue;
+          var k = c; while (k + 1 < mods && q.isDark(r, k + 1)) k++;
+          doc.rect(x + pad + c * m, y + pad + r * m, (k - c + 1) * m + 0.01, m + 0.01, 'F'); c = k;
+        }
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); doc.text(it.id, x + cw / 2, y + pad + qs + fs * 0.42 + 0.6, { align: 'center' });
+      });
+      y += ch + 3;
+    });
+    var d = new Date(), name = 'QR labels ' + d.getDate() + ' ' + MO[d.getMonth()] + ' ' + d.getFullYear() + '.pdf';
+    doc.save(name);
+    toast('PDF downloaded', plural(list.length, 'code') + ' · ' + name, '', { label: 'Clear List', fn: function () { S.cart = []; saveCart(); closeDrawer(); render(); } });
+  }
+
+
 
   /* ------------------------------------------------------------ drawer */
   function openDrawer(html, form) {
@@ -645,12 +687,12 @@
       if (a.dataset.sure !== '1') { a.dataset.sure = '1'; a.textContent = 'Tap again to delete'; return; }
       return act('deleteKit', { id: f3.id }, function () { $('#modal').innerHTML = ''; toast(f3.name + ' deleted'); });
     }
-    if (x === 'print-sel') return printLabels(Object.keys(S.sel).filter(function (k) { return S.sel[k]; }).sort());
-    if (x === 'print-all') {
-      var shown = eqList().filter(function (i) { return !gone(i); }).map(function (i) { return i.id; });
-      return printLabels(shown);
-    }
-    if (x === 'print-one') return printLabels([a.dataset.id]);
+    if (x === 'print-sel') { var ps = Object.keys(S.sel).filter(function (k) { return S.sel[k]; }); S.sel = {}; return addToCart(ps); }
+    if (x === 'cart') return cartDrawer();
+    if (x === 'cart-del') { S.cart = S.cart.filter(function (c) { return c !== a.dataset.id; }); saveCart(); render(); return cartDrawerRefresh(); }
+    if (x === 'cart-clear') { S.cart = []; saveCart(); render(); return cartDrawerRefresh(); }
+    if (x === 'cart-pdf') return cartPdf();
+    if (x === 'print-one') { addToCart([a.dataset.id]); a.textContent = 'On the Print List'; return; }
     if (x === 'png') return downloadPng(a.dataset.id);
     if (x === 'save-item') {
       var set = { name: $('#f-name').value, cat: $('#f-cat').value, brand: $('#f-brand').value, notes: $('#f-notes').value, cond: S.pickT, reprint: $('#f-sticker').classList.contains('on'), contents: $('#f-inside').value };
@@ -665,7 +707,7 @@
       a.disabled = true; a.textContent = 'Adding…';
       return call('addItem', b).then(function (j) {
         $('#modal').innerHTML = '';
-        toast(j.ids.length === 1 ? j.ids[0] + ' added' : j.ids[0] + ' to ' + j.ids[j.ids.length - 1] + ' added', b.name, '', { label: 'Print QR', fn: function () { printLabels(j.ids); } });
+        toast(j.ids.length === 1 ? j.ids[0] + ' added' : j.ids[0] + ' to ' + j.ids[j.ids.length - 1] + ' added', b.name, '', { label: 'Add to Print List', fn: function () { addToCart(j.ids); } });
         return load(true);
       }).catch(function (err) { a.disabled = false; a.textContent = 'Add Item'; er.hidden = false; er.textContent = err.message; });
     }
@@ -685,7 +727,7 @@
       if (!cf.name) { var ce = $('#c-err'); ce.hidden = false; ce.textContent = 'Give the box a name.'; return; }
       a.disabled = true; a.textContent = 'Combining…';
       var drops = cf.ids.filter(function (i) { return i !== cf.keep; });
-      return act('combineItems', { keep: cf.keep, drop: drops, name: cf.name, contents: cf.contents }, function () { $('#modal').innerHTML = ''; S.sel = {}; toast('Combined into ' + cf.keep, cf.name + ' · on the Needs sticker list', '', { label: 'Print QR', fn: function () { printLabels([cf.keep]); } }); })
+      return act('combineItems', { keep: cf.keep, drop: drops, name: cf.name, contents: cf.contents }, function () { $('#modal').innerHTML = ''; S.sel = {}; toast('Combined into ' + cf.keep, cf.name + ' · on the Needs sticker list', '', { label: 'Add to Print List', fn: function () { addToCart([cf.keep]); } }); })
         .catch(function (err) { a.disabled = false; a.textContent = 'Combine ' + cf.ids.length + ' Into One'; var ce = $('#c-err'); if (ce) { ce.hidden = false; ce.textContent = err.message; } });
     }
     if (x === 'dup-ok') { var dk = a.dataset.key; return act('dupDismiss', { key: dk }, function () { toast('Kept as separate items', 'Gone from this list', '', { label: 'Undo', fn: function () { act('dupDismiss', { key: dk, undo: true }); } }); }); }
