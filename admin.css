@@ -281,6 +281,10 @@ textarea.inp { height: 72px; padding: 10px 12px; resize: vertical; }
 .res .grow { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .res.on svg { color: var(--green); }
 
+.syncing { color: var(--pack); }
+.syncing::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 3px; background: var(--pack); margin: 0 5px 1px 0; animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+
 /* bigger screens: scale the whole dashboard up so text stays readable */
 @media (min-width: 1500px) { html { zoom: 1.12; } }
 @media (min-width: 1800px) { html { zoom: 1.3; } }

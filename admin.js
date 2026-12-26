@@ -17,7 +17,7 @@
     get: function (k, d) { try { var v = localStorage.getItem('et.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set: function (k, v) { try { localStorage.setItem('et.' + k, JSON.stringify(v)); } catch (e) { } }
   };
-  var S = { token: store.get('token', ''), me: store.get('me', null), d: null, page: 'overview', sel: {}, q: '', f: { tag: 'active', cat: '', status: '' }, sort: 'id', shootF: 'open', dup: {}, loadedAt: 0 };
+  var S = { token: store.get('token', ''), me: store.get('me', null), d: store.get('adminState', null), syncing: false, page: 'overview', sel: {}, q: '', f: { tag: 'active', cat: '', status: '' }, sort: 'id', shootF: 'open', dup: {}, loadedAt: 0 };
 
   /* ------------------------------------------------------------ helpers */
   function esc(x) { return String(x === undefined || x === null ? '' : x).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -87,9 +87,21 @@
       });
   }
   function load(quiet) {
-    return call('adminState').then(function (j) { S.d = j.state; S.me = j.state.me; S.loadedAt = Date.now(); render(); })
-      .catch(function (e) { if (!quiet) toast(e.message, '', 'red'); if (!S.d) render(); });
+    S.syncing = true; setSync();
+    return call('adminState').then(function (j) {
+      S.d = j.state; S.me = j.state.me; S.loadedAt = Date.now(); S.syncing = false;
+      store.set('adminState', j.state); store.set('adminAt', S.loadedAt);
+      keepFocus(render);
+    }).catch(function (e) { S.syncing = false; setSync(); if (!quiet) toast(e.message, '', 'red'); if (!S.d) render(); });
   }
+  /** Re-render without losing what the user is typing in the search box. */
+  function keepFocus(fn) {
+    var el = document.activeElement, id = el && el.id, pos = el && el.selectionStart;
+    fn();
+    if (id) { var n = document.getElementById(id); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { } } }
+  }
+  function syncText() { return S.syncing ? '<span class="syncing">Updating</span>' : S.loadedAt ? 'Updated ' + hm(new Date(S.loadedAt).toISOString()) : ''; }
+  function setSync() { var u = $('#upd'); if (u) u.innerHTML = syncText(); }
   function act(action, body, ok) {
     return call(action, body).then(function (j) { if (ok) ok(j); return load(true); }).catch(function (e) { toast(e.message, '', 'red'); throw e; });
   }
@@ -124,7 +136,7 @@
     $('#app').innerHTML = '<div class="shell"><aside class="side">' +
       '<div class="brand"><i>ES</i><div><b>Loadout</b><span>by EyeStudio</span></div></div>' +
       nav.map(function (n) { return '<button class="nav' + (S.page === n[0] ? ' on' : '') + '" data-go="' + n[0] + '">' + ic(n[2]) + n[1] + (n[3] !== '' ? '<span class="count">' + n[3] + '</span>' : '') + '</button>'; }).join('') +
-      '<div class="side-foot">Signed in as <b>' + esc(first(S.me.name)) + '</b><br>Updated <span id="upd">' + (S.loadedAt ? hm(new Date(S.loadedAt).toISOString()) : '') + '</span> · <a href="./" style="color:var(--muted)">Open the app</a></div>' +
+      '<div class="side-foot">Signed in as <b>' + esc(first(S.me.name)) + '</b><br><span id="upd">' + syncText() + '</span> · <a href="./" style="color:var(--muted)">Open the app</a></div>' +
       '</aside><main class="main"><div class="page">' + main + '</div></main></div>' + bulkBar();
   }
   function go(p) { S.page = p; S.sel = {}; location.hash = p; render(); $('.main').scrollTop = 0; }
@@ -608,6 +620,24 @@
   window.addEventListener('hashchange', function () { var p = location.hash.slice(1); if (p && p !== S.page && ['overview', 'shoots', 'planned', 'equipment', 'kits', 'duplicates'].indexOf(p) > -1) { S.page = p; render(); } });
   // keep the numbers fresh while the dashboard is open
   setInterval(function () { if (S.token && S.d && !document.hidden && !$('.drawer') && !$('#modal').innerHTML) load(true); }, 60000);
+
+  S.loadedAt = S.d ? store.get('adminAt', 0) : 0;
+  if (S.d && S.d.me) S.me = S.d.me;
+  if (S.d && S.token) S.syncing = true;
+
+  /* New versions: GitHub can keep serving the old page for a few minutes. Check for a newer one and switch to it. */
+  var MY_V = ((document.querySelector('script[src*="admin.js"]') || {}).getAttribute ? document.querySelector('script[src*="admin.js"]').getAttribute('src') : '').replace(/.*v=/, '');
+  function checkVersion() {
+    fetch('admin.html?x=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+      var m = t.match(/admin\.js\?v=([\w.]+)/);
+      if (m && MY_V && m[1] !== MY_V) {
+        if ($('#modal').innerHTML || $('.drawer')) { toast('New version ready', 'It loads when you close this', '', { label: 'Load now', fn: function () { location.replace('admin.html?r=' + m[1] + location.hash); } }); return; }
+        location.replace('admin.html?r=' + m[1] + location.hash);
+      }
+    }).catch(function () { });
+  }
+  checkVersion();
+  setInterval(checkVersion, 5 * 60000);
 
   var h0 = location.hash.slice(1); if (['overview', 'shoots', 'planned', 'equipment', 'kits', 'duplicates'].indexOf(h0) > -1) S.page = h0;
   render();
