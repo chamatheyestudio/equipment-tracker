@@ -1456,7 +1456,7 @@ function checkNote(T, html) {
 function checkFoot(T, txt) { return '<div style="color:' + T.muted + ';opacity:.6;font-size:11px;margin:28px 4px 0">' + txt + '</div>'; }
 
 function sendCheckPlanned(c, me, was) {
-  var T = MAIL_DARK, ppl = emailsOf(c.People), d = dayLabel(c.Date), today = dateOnly(c.Date) === dateOnly(new Date());
+  var T = MAIL_LIGHT, ppl = emailsOf(c.People), d = dayLabel(c.Date), today = dateOnly(c.Date) === dateOnly(new Date());
   var moved = was && was.date !== dateOnly(c.Date);
   var meta = esc(namesOf(ppl)) + (ppl.length > 1 ? ' are' : ' is') + ' doing this week’s equipment check.' +
     (moved ? '<br>Moved from ' + esc(dayLabel(new Date(was.date + 'T00:00:00'))) + '.' : (was ? '<br>The people doing it changed.' : ''));
@@ -1473,18 +1473,18 @@ function sendCheckPlanned(c, me, was) {
   sendMail(mail);
 }
 function sendCheckCancelled(c, me) {
-  var T = MAIL_DARK, inner = mailHead(T, 'EQUIPMENT CHECK · CANCELLED', T.muted, dayLabel(c.Date), 'The check planned for ' + esc(dayLabel(c.Date)) + ' is off. You will get a new email when the next one is planned.') +
+  var T = MAIL_LIGHT, inner = mailHead(T, 'EQUIPMENT CHECK · CANCELLED', T.muted, dayLabel(c.Date), 'The check planned for ' + esc(dayLabel(c.Date)) + ' is off. You will get a new email when the next one is planned.') +
     checkFoot(T, 'Cancelled by ' + esc(nameOf(me.email)) + ' · EyeStudio Loadout');
   sendMail({ to: checkPeopleTo(c), subject: 'Cancelled: equipment check · ' + dayLabel(c.Date), htmlBody: mailShell(T, inner), name: 'EyeStudio Loadout' });
 }
 function sendCheckToday(c) {
-  var T = MAIL_DARK, ppl = emailsOf(c.People);
+  var T = MAIL_LIGHT, ppl = emailsOf(c.People);
   var inner = mailHead(T, 'TODAY', T.violet, 'Equipment check', esc(namesOf(ppl)) + ', the equipment check is today.') +
     checkNote(T, 'Open Loadout and tap <b style="color:' + T.text + '">Start Check</b> on the Check tab.') + checkFoot(T, 'EyeStudio Loadout');
   sendMail({ to: checkPeopleTo(c), subject: 'Today: equipment check · ' + namesOf(ppl), htmlBody: mailShell(T, inner, 'The equipment check is today.'), name: 'EyeStudio Loadout' });
 }
 function sendCheckReminder(c) {
-  var T = MAIL_DARK, p = checkProgress(c), started = p.seen > 0;
+  var T = MAIL_LIGHT, p = checkProgress(c), started = p.seen > 0;
   var inner = mailHead(T, 'NOT FINISHED YET', T.yellow, 'Equipment check', esc(dayLabel(c.Date)) + ' · ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
     (started ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started yet.')) +
     checkNote(T, 'Open Loadout and tap <b style="color:' + T.text + '">' + (started ? 'Continue Check' : 'Start Check') + '</b>. Everything scanned so far is saved.') + checkFoot(T, 'EyeStudio Loadout');
@@ -1492,7 +1492,7 @@ function sendCheckReminder(c) {
 }
 
 function sendCheckStuck(c) {
-  var T = MAIL_DARK, p = checkProgress(c);
+  var T = MAIL_LIGHT, p = checkProgress(c);
   var inner = mailHead(T, 'CHECK NOT FINISHED', T.red, 'Equipment check', esc(dayLabel(c.Date)) + ' \u00b7 ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
     (p.seen ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started.') + ' Reminders to them have stopped.') +
     checkNote(T, 'Finish it, move it to another day, or cancel it from the Check tab.') + checkFoot(T, 'EyeStudio Loadout');
