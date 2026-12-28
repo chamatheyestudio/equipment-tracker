@@ -825,6 +825,8 @@ function markDamaged(me, b) {
 function closeSession(me, b) {
   var items = table('Items'), st = table('Sessions'), scans = table('Scans');
   var s = findSession(st, b.sessionId);
+  // already closed by someone else (their phone had an old screen): no second close, no second email
+  if (s.Phase === 'Closed') return { reportUrl: s.ReportUrl, already: true };
   var sid = String(s.SessionID);
   items.rows.forEach(function (it) {
     if (it.Status === 'Out' && String(it.Session) === sid) setCell(items, it, 'Status', 'Missing');
