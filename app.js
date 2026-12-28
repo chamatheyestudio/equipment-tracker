@@ -249,6 +249,9 @@
       else if (r === 'unknown') { toast({ title: 'Not an EyeStudio item', sub: 'This QR is not on the equipment list', kind: 'red' }); feedback('bad'); }
       else if (r === 'gone') { toast({ title: (j.code || 'This item') + ' is not on the list', sub: j.note || 'Retired, not used any more', kind: 'red' }); feedback('bad'); }
       else if (r === 'found') { toast({ title: j.label + ' found', sub: 'It was missing. Chamath gets a note' }); }
+      else if (r === 'closed') { toast({ title: 'This shoot is already closed', sub: (j.label || '') + ' was not added', kind: 'warn' }); feedback('warn'); }
+      else if (r === 'checking') { toast({ title: 'This shoot is being checked back', sub: (j.label || '') + ' was not packed', kind: 'warn' }); feedback('warn'); }
+      else if (r === 'late') { toast({ title: j.label + ' is back', sub: 'Checked back after the shoot was closed', kind: 'ok' }); }
     }
     if (op.type === 'createSession' && j.joined && j.sessionId !== op.body.id) {
       // someone else started this board shoot a moment earlier: move this phone's scans onto theirs
@@ -257,7 +260,8 @@
       if (S.sid === oldId) S.sid = newId;
       S.stack.forEach(function (x) { if (x.sid === oldId) x.sid = newId; });
       refresh();
-      toast({ title: (j.by || 'Someone') + ' already started this shoot', sub: 'You are packing it together now', kind: 'ok', ms: 4500 });
+      if (j.phase && j.phase !== 'Packing') toast({ title: (j.by || 'Someone') + ' already packed this shoot', sub: j.phase === 'Closed' ? 'It is closed. Nothing new was made' : 'Opened it. Nothing new was made', kind: 'warn', ms: 5000 });
+      else toast({ title: (j.by || 'Someone') + ' already started this shoot', sub: 'You are packing it together now', kind: 'ok', ms: 4500 });
     }
     if (op.type === 'confirmPacking' && j.waiting && j.waiting.length && !op.body.knew) toast({ title: andList(j.waiting) + (j.waiting.length === 1 ? ' is' : ' are') + ' still packing', sub: 'The shoot goes out when they tap Done Packing', kind: 'warn', ms: 5000 });
     if (op.type === 'checkScan') {
@@ -271,6 +275,7 @@
       if (fs) { fs.ready = true; renderSheet(); }
       else toast({ title: 'Check finished', sub: 'Download the report from the Check tab', kind: 'ok' });
     }
+    if (op.type === 'close' && j.already) { toast({ title: 'Already closed', sub: 'Someone closed this shoot first. No second email', kind: 'grey' }); return; }
     if (op.type === 'close' && j.reportUrl) {
       toast({ title: 'Report sent to Chamath', sub: 'Saved in History', kind: 'ok' });
     }

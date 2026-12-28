@@ -280,7 +280,7 @@ var ACTIONS = {
 
 function findSession(t, id) {
   var s = t.rows.filter(function (r) { return String(r.SessionID) === String(id); })[0];
-  if (!s) throw new Error('Session not found');
+  if (!s) throw new Error('This shoot was deleted.');
   return s;
 }
 
@@ -645,6 +645,9 @@ function createSession(me, b) {
     var keys = String(b.board).split(',');
     var same = st.rows.filter(function (r) { return r.Phase === 'Packing' && String(r.Board || '').split(',').some(function (k) { return keys.indexOf(k) > -1; }); })[0];
     if (same) { addToTeam(st, same, me.email); return { sessionId: String(same.SessionID), joined: true, by: first_(nameOf(same.PackedBy)) }; }
+    // a phone showing an old list taps a board shoot that already went out or closed: open that one, never make a second shoot
+    var done = st.rows.filter(function (r) { return String(r.Board || '').split(',').some(function (k) { return keys.indexOf(k) > -1; }); })[0];
+    if (done) return { sessionId: String(done.SessionID), joined: true, phase: String(done.Phase), by: first_(nameOf(done.PackedBy)) };
   }
   var team = (b.team || []).map(function (x) { return String(x).toLowerCase(); });
   if (team.indexOf(me.email) === -1) team.unshift(me.email);
@@ -669,7 +672,17 @@ function scanItem(me, b) {
   if (b.clientId && scans.rows.some(function (r) { return String(r.ClientID) === String(b.clientId); })) return { result: 'dup', item: code };
   var sid = String(s.SessionID);
   var label = code + ' ' + it.Name;
-  if (s.Phase === 'Closed') return { result: 'closed' };
+  if (s.Phase === 'Closed') {
+    // a phone that was offline sends its check back scans after someone closed the shoot: clear what closing marked missing
+    if (b.mode !== 'pack' && it.Status === 'Missing' && String(it.Session) === sid) {
+      scanRow(scans, { item: code, session: sid, dir: 'IN', by: me.email, clientId: b.clientId, note: 'Checked back after the shoot was closed' });
+      setCell(items, it, 'Status', 'In'); setCell(items, it, 'Session', ''); setCell(items, it, 'LastSeen', new Date());
+      return { result: 'late', item: code, label: label };
+    }
+    return { result: 'closed', item: code, label: label };
+  }
+  // a packing screen left open while the gear is already being checked back: do not send it out again
+  if (b.mode === 'pack' && s.Phase === 'Checking') return { result: 'checking', item: code, label: label };
   var method = b.typed ? 'Typed: ' + String(b.reason || 'No reason given').slice(0, 60) : b.kit ? 'Kit: ' + String(b.kit).slice(0, 60) : 'Scanned';
 
   if (b.mode === 'pack') {
@@ -719,6 +732,8 @@ function removeItem(me, b) {
   var s = findSession(st, b.sessionId);
   var it = itemMap(items)[norm(b.itemId)];
   if (!it || String(it.Session) !== String(s.SessionID)) return { result: 'notinsession' };
+  // only gear that is out on this shoot can be taken off it (not gear already back or marked missing)
+  if (it.Status !== 'Out' || s.Phase === 'Closed' || s.Phase === 'Checking') return { result: 'notinsession' };
   scanRow(scans, { item: norm(b.itemId), session: String(s.SessionID), dir: 'REMOVED', by: me.email });
   setCell(items, it, 'Status', 'In'); setCell(items, it, 'Session', '');
   return { result: 'removed' };
