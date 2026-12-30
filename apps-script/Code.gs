@@ -1303,7 +1303,7 @@ function planCheck(me, b) {
     var was = { date: dateOnly(row.Date), people: emailsOf(row.People) };
     setCell(t, row, 'Date', day); setCell(t, row, 'People', ppl.join(', '));
     if (was.date !== date) { setCell(t, row, 'NotifiedAt', date === today ? new Date() : ''); setCell(t, row, 'ReminderSent', ''); }
-    if (was.date !== date || was.people.join(',') !== ppl.join(',')) sendCheckPlanned(row, me, was);
+    // no email when a check is planned or changed: admins tell the team themselves
     return { checkId: String(row.CheckID) };
   }
   var id = /^W[0-9A-Z-]{4,24}$/.test(String(b.id || '')) ? String(b.id) : 'W' + Utilities.formatDate(new Date(), 'Asia/Dubai', 'yyMMdd') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
@@ -1311,7 +1311,6 @@ function planCheck(me, b) {
     CheckID: id, Date: day, People: ppl.join(', '), Status: 'Planned', CreatedBy: me.email, CreatedAt: new Date(),
     StartedAt: '', DoneAt: '', DoneBy: '', ReportUrl: '', NotifiedAt: date === today ? new Date() : '', ReminderSent: '', Counts: ''
   });
-  sendCheckPlanned(c, me, null);
   return { checkId: id };
 }
 
