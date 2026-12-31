@@ -1501,17 +1501,20 @@ function sendCheckPlanned(c, me, was) {
   sendMail(mail);
 }
 function sendCheckCancelled(c, me) {
+  return; // equipment check emails are off: admins message the team themselves
   var T = MAIL_LIGHT, inner = mailHead(T, 'EQUIPMENT CHECK · CANCELLED', T.muted, dayLabel(c.Date), 'The check planned for ' + esc(dayLabel(c.Date)) + ' is off. You will get a new email when the next one is planned.') +
     checkFoot(T, 'Cancelled by ' + esc(nameOf(me.email)) + ' · EyeStudio Loadout');
   sendMail({ to: checkPeopleTo(c), subject: 'Cancelled: equipment check · ' + dayLabel(c.Date), htmlBody: mailShell(T, inner), name: 'EyeStudio Loadout' });
 }
 function sendCheckToday(c) {
+  return; // equipment check emails are off: admins message the team themselves
   var T = MAIL_LIGHT, ppl = emailsOf(c.People);
   var inner = mailHead(T, 'TODAY', T.violet, 'Equipment check', esc(namesOf(ppl)) + ', the equipment check is today.') +
     checkNote(T, 'Open Loadout and tap <b style="color:' + T.text + '">Start Check</b> on the Check tab.') + checkFoot(T, 'EyeStudio Loadout');
   sendMail({ to: checkPeopleTo(c), subject: 'Today: equipment check · ' + namesOf(ppl), htmlBody: mailShell(T, inner, 'The equipment check is today.'), name: 'EyeStudio Loadout' });
 }
 function sendCheckReminder(c) {
+  return; // equipment check emails are off: admins message the team themselves
   var T = MAIL_LIGHT, p = checkProgress(c), started = p.seen > 0;
   var inner = mailHead(T, 'NOT FINISHED YET', T.yellow, 'Equipment check', esc(dayLabel(c.Date)) + ' · ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
     (started ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started yet.')) +
@@ -1520,6 +1523,7 @@ function sendCheckReminder(c) {
 }
 
 function sendCheckStuck(c) {
+  return; // equipment check emails are off: admins message the team themselves
   var T = MAIL_LIGHT, p = checkProgress(c);
   var inner = mailHead(T, 'CHECK NOT FINISHED', T.red, 'Equipment check', esc(dayLabel(c.Date)) + ' \u00b7 ' + esc(namesOf(emailsOf(c.People))) + '<br>' +
     (p.seen ? p.seen + ' checked, ' + p.left + ' still to check.' : 'Not started.') + ' Reminders to them have stopped.') +
