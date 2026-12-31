@@ -13,7 +13,7 @@ var TOKEN_DAYS = 365;
 var REMIND_AFTER_HOURS = 24;
 
 var COLS = {
-  Items: ['ItemID', 'Name', 'Category', 'Brand', 'Condition', 'Notes', 'Status', 'Session', 'LastSeen', 'Reprint', 'Contents'],
+  Items: ['ItemID', 'Name', 'Category', 'Brand', 'Condition', 'Notes', 'Status', 'Session', 'LastSeen', 'Reprint', 'Contents', 'RetiredAt'],
   People: ['Email', 'Name', 'IsAdmin'],
   Sessions: ['SessionID', 'ShootName', 'ShootDate', 'ReturnDate', 'BasedOn', 'PackedBy', 'Team', 'Phase', 'Created',
     'PackedAt', 'ClosedAt', 'ClosedBy', 'SendReport', 'ReportSent', 'ReminderSent', 'CheckStartedAt', 'SnoozeUntil', 'ReportUrl', 'Board', 'PackDone', 'UpdateSentAt'],
@@ -387,7 +387,7 @@ function adminOnly(me) { if (!me.isAdmin) throw new Error('Only an admin can use
 /** Items with every column, for edits from the dashboard (adds the Contents column the first time). */
 function itemsForEdit() {
   var t = table('Items', true);
-  if (t.idx.Contents === undefined) { ensureCols(book(), 'Items', COLS.Items); t = table('Items', true); }
+  if (t.idx.Contents === undefined || t.idx.RetiredAt === undefined) { ensureCols(book(), 'Items', COLS.Items); t = table('Items', true); }
   return t;
 }
 
@@ -444,6 +444,9 @@ function updateItems(me, b) {
     if (set.reprint !== undefined) setCell(items, r, 'Reprint', !!set.reprint);
     if (set.contents !== undefined) setCell(items, r, 'Contents', String(set.contents).trim().slice(0, 500));
     if (set.cond !== undefined) {
+      // remember the day it was retired, for the check report
+      if (set.cond === 'Retired' && r.Condition !== 'Retired') setCell(items, r, 'RetiredAt', new Date());
+      else if (set.cond !== 'Retired' && r.Condition === 'Retired') setCell(items, r, 'RetiredAt', '');
       setCell(items, r, 'Condition', set.cond);
       // a retired item that was listed as missing is not missing any more
       if (GONE[set.cond] && r.Status === 'Missing') { setCell(items, r, 'Status', 'In'); setCell(items, r, 'Session', ''); }
@@ -1808,6 +1811,12 @@ function checkReportClassic(c, m, d, n) {
       if (d.oos.indexOf(k) > -1) return { color: L.soft, who: 'Out of service', note: 'Not scanned' };
       return { color: L.red, who: 'Not found', whoColor: L.red, note: d.stillMissing.indexOf(k) > -1 ? 'Missing from before' : '', noteColor: L.red };
     });
+  });
+  // retired gear, at the bottom
+  var retired = Object.keys(m).filter(function (k) { return String(m[k].Condition) === 'Retired'; }).sort(num);
+  if (retired.length) h += head('Retired', L.dark, retired.length) + rows(retired, function (k) {
+    var at = m[k].RetiredAt instanceof Date ? 'Retired ' + Utilities.formatDate(m[k].RetiredAt, 'Asia/Dubai', 'd MMM yyyy') : 'Retired';
+    return { color: L.soft, who: at, note: esc(String(m[k].Notes || '')) };
   });
   h += '<div style="' + F + 'color:' + L.muted + ';font-size:11px;margin:30px 0 0 4px">EyeStudio Loadout · Check ' + esc(c.CheckID) + '</div>';
   return '<html><head><style>@page{margin:18mm 16mm}body{margin:0}</style></head><body><div style="max-width:620px;margin:0 auto">' + h + '</div></body></html>';
