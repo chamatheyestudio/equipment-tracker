@@ -1405,8 +1405,8 @@
     var h = '<div style="display:flex;align-items:baseline;justify-content:space-between;padding:0 4px;gap:8px"><p style="margin:0"><span class="big">' + a.seen + '</span> <span class="muted" style="font-size:15px;font-weight:500">checked</span></p>' +
       '<span data-sync>' + syncChip() + '</span>' + (a.todo.length ? '<span style="font-weight:600;color:var(--text)">' + a.todo.length + ' to go</span>' : '<span style="font-weight:600;color:var(--green)">All done</span>') + '</div>' +
       '<div class="bar" style="height:8px;margin:10px 4px 0"><i style="width:' + pct + '%"></i></div>' +
-      (a.auto ? '<p class="muted small" style="margin:8px 4px 0">' + plural(a.auto, 'item') + ' not moved since the last check, counted already</p>' : c.full ? '<p class="muted small" style="margin:8px 4px 0">First check of the month: scan everything</p>' : '') +
-      (a.onShoot.length ? '<p class="muted small" style="margin:' + (a.auto || c.full ? 2 : 8) + 'px 4px 0">' + plural(a.onShoot.length, 'item') + ' out on shoots, counted already</p>' : '');
+      (a.auto ? '<p class="muted small" style="margin:8px 4px 0">' + plural(a.auto, 'item') + ' not moved since the last check, counted already</p>' : '') +
+      (a.onShoot.length ? '<p class="muted small" style="margin:' + (a.auto ? 2 : 8) + 'px 4px 0">' + plural(a.onShoot.length, 'item') + ' out on shoots, counted already</p>' : '');
     if (a.todo.length) {
       h += groupByCat(a.todo).map(function (g) {
         return '<p class="sec" style="margin-top:18px">' + esc(CAT_PLURAL[g.cat] || g.cat) + ' \u00b7 ' + g.codes.length + '</p><div class="group" style="background:var(--card2)">' + g.codes.map(function (k) {

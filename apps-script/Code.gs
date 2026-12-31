@@ -1219,6 +1219,8 @@ function checkSummaries(ids, scans) {
 /** Items that have not left the office since the last finished check count as checked on their own:
  *  seen in that check (with no problem), no packing scan since, and still In. Scanning one still records a real tick. */
 function autoSeen(c, scans, items) {
+  // off: every item has to be scanned in every check, nothing is counted on its own
+  return {};
   var id = String(c.CheckID);
   var prev = checkTable().rows.filter(function (r) { return r.Status === 'Done' && String(r.CheckID) !== id && r.DoneAt instanceof Date; })
     .sort(function (a, z) { return z.DoneAt.getTime() - a.DoneAt.getTime(); })[0];
